@@ -1,6 +1,6 @@
 # Ma Biblio
 
-**Adresse : https://vincentmarcone.github.io/ma-biblio/**
+**Adresse : https://mabiblio-perso.netlify.app/** (hébergé sur Netlify, projet `mabiblio-perso`)
 
 Bibliothèque personnelle pour noter tout ce qu'on a lu ou vu : livres, mangas, films, séries et animés.
 
