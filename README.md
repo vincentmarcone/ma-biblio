@@ -1,6 +1,6 @@
 # Ma Biblio
 
-**Adresse : https://mabiblio-perso.netlify.app/** (hébergé sur Netlify, projet `mabiblio-perso`)
+**Adresse : https://ma-biblio.pages.dev/** (Cloudflare Pages, projet `ma-biblio`, même compte que penalites-hockey ; chaque commit sur `main` est mis en ligne automatiquement)
 
 Bibliothèque personnelle pour noter tout ce qu'on a lu ou vu : livres, mangas, films, séries et animés.
 
