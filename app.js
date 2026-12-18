@@ -462,26 +462,8 @@ const LOOKUPS = {
       cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : "",
     }));
   },
-  async manga(q) {
-    const d = await getJSON(`https://api.jikan.moe/v4/manga?q=${encodeURIComponent(q)}&limit=8`);
-    return (d.data || []).map((m) => ({
-      title: m.title,
-      creator: ((m.authors || [])[0] || {}).name || "",
-      year: m.published && m.published.prop && m.published.prop.from.year ? String(m.published.prop.from.year) : "",
-      cover: (m.images && m.images.jpg && m.images.jpg.image_url) || "",
-      extra: m.volumes ? `${m.volumes} tomes` : "",
-    }));
-  },
-  async anime(q) {
-    const d = await getJSON(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&limit=8`);
-    return (d.data || []).map((a) => ({
-      title: a.title,
-      creator: ((a.studios || [])[0] || {}).name || "",
-      year: a.year ? String(a.year) : (a.aired && a.aired.prop && a.aired.prop.from.year ? String(a.aired.prop.from.year) : ""),
-      cover: (a.images && a.images.jpg && a.images.jpg.image_url) || "",
-      extra: a.episodes ? `${a.episodes} épisodes` : "",
-    }));
-  },
+  manga: (q) => anilist(q, "MANGA"),
+  anime: (q) => anilist(q, "ANIME"),
   async serie(q) {
     const d = await getJSON(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
     return (d || []).slice(0, 8).map(({ show }) => ({
@@ -491,16 +473,65 @@ const LOOKUPS = {
       cover: (show.image && show.image.medium) || "",
     }));
   },
+  // Films : Wikipédia en français (on garde les pages dont la description parle d'un film).
   async film(q) {
-    const d = await getJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&country=fr&limit=8`);
-    return (d.results || []).map((f) => ({
-      title: f.trackName,
-      creator: f.artistName || "",
-      year: f.releaseDate ? f.releaseDate.slice(0, 4) : "",
-      cover: f.artworkUrl100 ? f.artworkUrl100.replace("100x100", "400x400") : "",
-    }));
+    const url = "https://fr.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=15" +
+      `&gsrsearch=${encodeURIComponent(q + " film")}` +
+      "&prop=pageimages|description&piprop=thumbnail&pithumbsize=400&format=json&origin=*";
+    const d = await getJSON(url);
+    const pages = Object.values((d.query && d.query.pages) || {}).sort((a, b) => a.index - b.index);
+    return pages
+      .filter((p) => /\bfilm\b/i.test(p.description || ""))
+      .slice(0, 8)
+      .map((p) => {
+        const desc = p.description || "";
+        const year = (desc.match(/\b(19|20)\d{2}\b/) || [""])[0];
+        const director = (desc.match(/réalisé par ([^,;(]+?)(?:,| et | sorti| en \d|$)/i) || [, ""])[1].trim();
+        return {
+          title: p.title.replace(/\s*\((?:film|film, \d{4}|\d{4})\)$/i, ""),
+          creator: director,
+          year,
+          cover: (p.thumbnail && p.thumbnail.source) || "",
+          extra: director ? "" : desc,
+        };
+      });
   },
 };
+
+// Mangas et animés : AniList (gratuit, sans clé).
+async function anilist(q, type) {
+  const query = `query($s:String,$t:MediaType){Page(perPage:8){media(search:$s,type:$t,sort:SEARCH_MATCH){
+    title{romaji english} startDate{year} episodes volumes coverImage{large}
+    studios(isMain:true){nodes{name}} staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query, variables: { s: q, t: type } }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(res.status);
+    const d = await res.json();
+    return ((d.data && d.data.Page && d.data.Page.media) || []).map((m) => {
+      const studio = ((m.studios && m.studios.nodes) || [])[0];
+      const author = ((m.staff && m.staff.nodes) || [])[0];
+      const count = type === "ANIME"
+        ? (m.episodes ? `${m.episodes} épisodes` : "")
+        : (m.volumes ? `${m.volumes} tomes` : "");
+      return {
+        title: m.title.english || m.title.romaji,
+        creator: type === "ANIME" ? (studio ? studio.name : "") : (author ? author.name.full : ""),
+        year: m.startDate && m.startDate.year ? String(m.startDate.year) : "",
+        cover: (m.coverImage && m.coverImage.large) || "",
+        extra: [m.title.english && m.title.romaji !== m.title.english ? m.title.romaji : "", count].filter(Boolean).join(" · "),
+      };
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 $("#btn-lookup").addEventListener("click", async () => {
   readForm();

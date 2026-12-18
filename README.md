@@ -9,7 +9,7 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Ajouter un livre, un manga, un film, une série ou un animé à la main.
 - Prendre la couverture en photo : la photo sert d'image et l'appli essaie de lire le titre dessus.
 - Bouton « Chercher » pour remplir la fiche automatiquement (auteur, année, couverture) :
-  Open Library (livres), Jikan / MyAnimeList (mangas, animés), TVmaze (séries), iTunes (films).
+  Open Library (livres), AniList (mangas, animés), TVmaze (séries), Wikipédia (films).
 - Statut : lu/vu, en cours, à lire/à voir, en attente d'une suite, abandonné.
 - Progression (tome, épisode…), note sur 5, date, avis.
 - Filtres par type et par statut, recherche.
