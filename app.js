@@ -232,6 +232,7 @@ cloud.watchUser(async (u) => {
       renderViewerBar();
     });
     await importLocalItems();
+    setTimeout(checkImportLink, 600);
   } else {
     profile = null;
     if (unsubInbox) { unsubInbox(); unsubInbox = null; }
@@ -1539,3 +1540,93 @@ $("#import-input").addEventListener("change", async (e) => {
 
 $("#btn-add").addEventListener("click", () => openForm());
 $("#search").addEventListener("input", (e) => { query = e.target.value; render(); });
+
+
+// ---------- Ajout depuis un lien ----------
+// Lien du type https://ma-biblio.pages.dev/#ajout=<données> : la liste est dans le lien
+// (jamais envoyée au serveur) et rien n'est ajouté sans confirmation.
+
+let pendingImport = [];
+// Lu au démarrage : l'ouverture de la bibliothèque réécrit l'adresse.
+let importHash = location.hash;
+
+function decodeImport(raw) {
+  const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
+  const json = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  const list = JSON.parse(json);
+  if (!Array.isArray(list)) return [];
+  const statuses = new Set(STATUSES);
+  return list.slice(0, 200).map((x) => ({
+    type: TYPES[x.t] ? x.t : "livre",
+    title: String(x.ti || "").trim().slice(0, 300),
+    creator: String(x.c || "").slice(0, 200),
+    year: String(x.y || "").slice(0, 4),
+    status: statuses.has(x.s) ? x.s : "termine",
+    progress: String(x.p || "").slice(0, 100),
+    rating: Math.max(0, Math.min(5, Number(x.r) || 0)),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(x.d || "") ? x.d : "",
+    notes: String(x.n || "").slice(0, 5000),
+    cover: safeImg(x.co || ""),
+  })).filter((x) => x.title);
+}
+
+function checkImportLink() {
+  if (location.hash.startsWith("#ajout=")) importHash = location.hash;
+  const m = importHash.match(/^#ajout=([A-Za-z0-9_\-]+)/);
+  if (!m || !user) return;
+  importHash = "";
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  try {
+    pendingImport = decodeImport(m[1]);
+  } catch (e) {
+    toast("Ce lien d'ajout est abîmé.");
+    return;
+  }
+  if (!pendingImport.length) return;
+  if (viewing) openMine();
+  const have = new Map(myItems.map((i) => [itemKey(i), i]));
+  const box = $("#import-list");
+  box.replaceChildren();
+  let fresh = 0;
+  for (const it of pendingImport) {
+    const dup = have.has(itemKey(it));
+    if (!dup) fresh++;
+    it._dup = dup;
+    box.append(el("div", { class: "feed-item" + (dup ? " dim" : "") },
+      feedThumb(it),
+      el("div", { class: "feed-text" },
+        el("strong", {}, it.title),
+        el("span", { class: "when" }, [TYPES[it.type].label, it.creator, it.year, statusLabel(it.status, it.type), it.rating ? stars(it.rating) : ""].filter(Boolean).join(" · ")),
+        dup ? el("span", { class: "when" }, "Déjà dans ta bibliothèque, ignoré") : null,
+      ),
+    ));
+  }
+  $("#import-intro").textContent = fresh
+    ? `${fresh} élément${fresh > 1 ? "s" : ""} à ajouter à ta bibliothèque :`
+    : "Tout est déjà dans ta bibliothèque.";
+  $("#btn-import-ok").hidden = !fresh;
+  $("#dlg-import").showModal();
+}
+
+$("#btn-import-cancel").addEventListener("click", () => { pendingImport = []; $("#dlg-import").close(); });
+$("#btn-import-ok").addEventListener("click", async () => {
+  const btn = $("#btn-import-ok");
+  btn.disabled = true;
+  const now = Date.now();
+  const toAdd = pendingImport.filter((i) => !i._dup).map((i, n) => {
+    const { _dup, ...rest } = i;
+    return { ...rest, id: newId(), createdAt: now - n, updatedAt: now - n };
+  });
+  try {
+    await cloud.saveMany(user.uid, toAdd);
+    $("#dlg-import").close();
+    toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} ajouté${toAdd.length > 1 ? "s" : ""} ✓`);
+  } catch (e) {
+    toast("Ajout impossible pour l'instant. Réessaie.");
+  } finally {
+    btn.disabled = false;
+    pendingImport = [];
+  }
+});
+window.addEventListener("hashchange", checkImportLink);

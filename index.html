@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="icons/favicon-64.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -263,8 +263,21 @@
     </div>
   </dialog>
 
+  <!-- Ajout depuis un lien (préparé par Claude) -->
+  <dialog id="dlg-import" class="sheet">
+    <div class="sheet-head">
+      <button type="button" class="link" id="btn-import-cancel">Annuler</button>
+      <h2>Ajouter à ma biblio</h2>
+      <button type="button" class="link strong" id="btn-import-ok">Ajouter</button>
+    </div>
+    <div class="sheet-body">
+      <p class="muted" id="import-intro"></p>
+      <div id="import-list" class="feed"></div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>
