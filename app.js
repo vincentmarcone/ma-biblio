@@ -481,18 +481,18 @@ const LOOKUPS = {
     const d = await getJSON(url);
     const pages = Object.values((d.query && d.query.pages) || {}).sort((a, b) => a.index - b.index);
     return pages
-      .filter((p) => /\bfilm\b/i.test(p.description || ""))
+      .filter((p) => /^(film|téléfilm|long[- ]métrage)/i.test(p.description || ""))
       .slice(0, 8)
       .map((p) => {
         const desc = p.description || "";
         const year = (desc.match(/\b(19|20)\d{2}\b/) || [""])[0];
-        const director = (desc.match(/réalisé par ([^,;(]+?)(?:,| et | sorti| en \d|$)/i) || [, ""])[1].trim();
+        const director = (desc.match(/(?:réalisé par|film d'animation de|film de) (.+?)(?:,| sorti| en \d|$)/i) || [, ""])[1].trim();
         return {
           title: p.title.replace(/\s*\((?:film|film, \d{4}|\d{4})\)$/i, ""),
           creator: director,
           year,
           cover: (p.thumbnail && p.thumbnail.source) || "",
-          extra: director ? "" : desc,
+          extra: desc,
         };
       });
   },
@@ -500,7 +500,7 @@ const LOOKUPS = {
 
 // Mangas et animés : AniList (gratuit, sans clé).
 async function anilist(q, type) {
-  const query = `query($s:String,$t:MediaType){Page(perPage:8){media(search:$s,type:$t,sort:SEARCH_MATCH){
+  const query = `query($s:String,$t:MediaType){Page(perPage:8){media(search:$s,type:$t,isAdult:false,sort:SEARCH_MATCH){
     title{romaji english} startDate{year} episodes volumes coverImage{large}
     studios(isMain:true){nodes{name}} staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}`;
   const ctrl = new AbortController();
