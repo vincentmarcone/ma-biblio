@@ -46,6 +46,34 @@ service cloud.firestore {
         allow read: if isOwner(uid) || isShared(uid);
         allow create, update: if isOwner(uid) && validItem(request.resource.data);
         allow delete: if isOwner(uid);
+
+        // Réactions des amis : une par personne, seulement sur une bibliothèque partagée.
+        match /reactions/{reactorId} {
+          allow read: if isOwner(uid) || isShared(uid);
+          allow create, update: if request.auth != null && request.auth.uid == reactorId && reactorId != uid
+            && isShared(uid)
+            && exists(/databases/$(database)/documents/users/$(uid)/items/$(itemId))
+            && request.resource.data.keys().hasOnly(['from', 'name', 'emoji', 'comment', 'at'])
+            && request.resource.data.from == reactorId
+            && shortText(request.resource.data.name, 60)
+            && shortText(request.resource.data.emoji, 8)
+            && shortText(request.resource.data.comment, 300);
+          allow delete: if request.auth != null && (request.auth.uid == reactorId || isOwner(uid));
+        }
+      }
+
+      // Boîte de réception : les amis y déposent un message quand ils réagissent ; seul le propriétaire la lit.
+      match /inbox/{msgId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if request.auth != null && request.auth.uid != uid
+          && isShared(uid)
+          && request.resource.data.keys().hasOnly(['from', 'fromName', 'itemId', 'itemTitle', 'emoji', 'comment', 'at'])
+          && request.resource.data.from == request.auth.uid
+          && shortText(request.resource.data.fromName, 60)
+          && shortText(request.resource.data.itemId, 100)
+          && shortText(request.resource.data.itemTitle, 300)
+          && shortText(request.resource.data.emoji, 8)
+          && shortText(request.resource.data.comment, 300);
       }
     }
   }

@@ -12,7 +12,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, deleteDoc, collection, getDocs, onSnapshot, writeBatch,
-  connectFirestoreEmulator, deleteField,
+  connectFirestoreEmulator, deleteField, query, orderBy, limit, addDoc,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -117,7 +117,13 @@ export function saveItem(uid, item) {
   return setDoc(doc(db, "users", uid, "items", id), data);
 }
 
-export function removeItem(uid, id) {
+export async function removeItem(uid, id) {
+  const reactions = await getDocs(collection(db, "users", uid, "items", id, "reactions")).catch(() => null);
+  if (reactions && reactions.docs.length) {
+    const batch = writeBatch(db);
+    for (const d of reactions.docs) batch.delete(d.ref);
+    await batch.commit();
+  }
   return deleteDoc(doc(db, "users", uid, "items", id));
 }
 
@@ -156,6 +162,20 @@ export async function moveLegacyFriends(uid, legacy) {
 
 export async function deleteAccount(uid) {
   const items = await getDocs(collection(db, "users", uid, "items"));
+  for (const it of items.docs) {
+    const reactions = await getDocs(collection(it.ref, "reactions"));
+    if (reactions.docs.length) {
+      const batch = writeBatch(db);
+      for (const d of reactions.docs) batch.delete(d.ref);
+      await batch.commit();
+    }
+  }
+  const inbox = await getDocs(collection(db, "users", uid, "inbox"));
+  for (let i = 0; i < inbox.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const d of inbox.docs.slice(i, i + 400)) batch.delete(d.ref);
+    await batch.commit();
+  }
   for (let i = 0; i < items.docs.length; i += 400) {
     const batch = writeBatch(db);
     for (const d of items.docs.slice(i, i + 400)) batch.delete(d.ref);
@@ -164,4 +184,45 @@ export async function deleteAccount(uid) {
   await deleteDoc(doc(db, "users", uid, "private", "friends"));
   await deleteDoc(doc(db, "users", uid));
   await deleteUser(auth.currentUser);
+}
+
+// ---------- Entre amis ----------
+
+// Les derniers éléments modifiés d'une bibliothèque partagée (pour le fil d'actu).
+export async function getRecentItems(uid, n = 10) {
+  const snap = await getDocs(query(collection(db, "users", uid, "items"), orderBy("updatedAt", "desc"), limit(n)));
+  return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+}
+
+// Réactions (une par personne) sur un élément.
+export function watchReactions(ownerUid, itemId, cb) {
+  return onSnapshot(
+    collection(db, "users", ownerUid, "items", itemId, "reactions"),
+    (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+    () => cb([]),
+  );
+}
+
+export async function react(ownerUid, item, me, data) {
+  const at = Date.now();
+  await setDoc(doc(db, "users", ownerUid, "items", item.id, "reactions", me.uid), {
+    from: me.uid, name: me.name, emoji: data.emoji || "", comment: data.comment || "", at,
+  });
+  // Petit message dans la boîte du propriétaire pour qu'il voie la réaction.
+  await addDoc(collection(db, "users", ownerUid, "inbox"), {
+    from: me.uid, fromName: me.name, itemId: item.id, itemTitle: (item.title || "").slice(0, 300),
+    emoji: data.emoji || "", comment: data.comment || "", at,
+  });
+}
+
+export function removeReaction(ownerUid, itemId, reactorUid) {
+  return deleteDoc(doc(db, "users", ownerUid, "items", itemId, "reactions", reactorUid));
+}
+
+export function watchInbox(uid, cb) {
+  return onSnapshot(
+    query(collection(db, "users", uid, "inbox"), orderBy("at", "desc"), limit(40)),
+    (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+    () => cb([]),
+  );
 }

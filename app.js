@@ -2,7 +2,7 @@
 // Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
 // et peut être partagée en lecture seule avec ses amis via un lien.
 
-import * as cloud from "./cloud.js?v=7";
+import * as cloud from "./cloud.js?v=8";
 
 // ---------- Réglages ----------
 
@@ -45,6 +45,12 @@ let readOnly = false;
 let draft = null;
 let unsubItems = null;
 let unsubProfile = null;
+let myItems = []; // ma bibliothèque, pour comparer quand je regarde celle d'un ami
+let commonOnly = false;
+let inbox = [];
+let unsubInbox = null;
+let unsubReactions = null;
+let pendingOpenId = null;
 
 // ---------- Outils ----------
 
@@ -218,6 +224,8 @@ cloud.watchUser(async (u) => {
 
   if (u) {
     await ensureProfile();
+    if (unsubInbox) unsubInbox();
+    unsubInbox = cloud.watchInbox(u.uid, (list) => { inbox = list; renderFeedBadge(); });
     unsubProfile = cloud.watchProfile(u.uid, (p) => {
       if (p) profile = { ...p, friends: (profile && profile.friends) || [] };
       renderMenu();
@@ -226,6 +234,9 @@ cloud.watchUser(async (u) => {
     await importLocalItems();
   } else {
     profile = null;
+    if (unsubInbox) { unsubInbox(); unsubInbox = null; }
+    inbox = [];
+    renderFeedBadge();
   }
 
   if (sharedUid && (!u || sharedUid !== u.uid) && !viewing) {
@@ -278,7 +289,13 @@ function listenTo(uid, onFail) {
   render();
   unsubItems = cloud.watchItems(uid, (list) => {
     items = list;
+    if (uid === (user && user.uid)) myItems = list;
     render();
+    if (pendingOpenId && items.some((i) => i.id === pendingOpenId)) {
+      const id = pendingOpenId;
+      pendingOpenId = null;
+      openForm(id);
+    }
   }, onFail);
 }
 
@@ -310,6 +327,10 @@ async function openFriend(uid) {
     return;
   }
   viewing = { uid, name: p.name || "un ami" };
+  commonOnly = false;
+  if (user && !myItems.length) {
+    try { myItems = await cloud.getItems(user.uid); } catch (e) { myItems = []; }
+  }
   history.replaceState(null, "", `${APP_URL}?biblio=${encodeURIComponent(uid)}`);
   filterType = "tout";
   filterStatus = "tout";
@@ -335,6 +356,11 @@ function renderViewerBar() {
   bar.append(el("span", {}, `👀 Tu regardes la bibliothèque de ${viewing.name}`));
   const actions = el("div", { class: "viewer-actions" });
   if (user) {
+    const n = items.filter((i) => myIndex().has(itemKey(i))).length;
+    actions.append(el("button", {
+      class: "chip common" + (commonOnly ? " on" : ""),
+      onclick: () => { commonOnly = !commonOnly; render(); renderViewerBar(); },
+    }, `🤝 En commun (${n})`));
     if (!already) actions.append(el("button", { class: "btn small", onclick: addFriend }, "⭐ Ajouter à mes amis"));
     actions.append(el("button", { class: "btn small ghost", onclick: openMine }, "← Ma biblio"));
   } else {
@@ -396,7 +422,9 @@ function renderFilters() {
 
 function visibleItems() {
   const q = normalize(query);
+  const mine = viewing && commonOnly ? myIndex() : null;
   return items
+    .filter((i) => !mine || mine.has(itemKey(i)))
     .filter((i) => filterType === "tout" || i.type === filterType)
     .filter((i) => filterStatus === "tout" || i.status === filterStatus)
     .filter((i) => !q || normalize(`${i.title} ${i.creator} ${i.notes}`).includes(q))
@@ -444,11 +472,33 @@ function render() {
             el("span", { class: `badge s-${it.status}` }, statusLabel(it.status, it.type)),
             it.progress ? el("span", { class: "progress" }, it.progress) : null,
             it.rating ? el("span", { class: "mini-stars" }, stars(it.rating)) : null,
+            mineLabel(it),
           ),
         ),
       ),
     );
   }
+  if (viewing) renderViewerBar();
+}
+
+// ---------- Comparer avec ma bibliothèque ----------
+
+function itemKey(i) {
+  return `${i.type}|${normalize(i.title).replace(/[^a-z0-9]/g, "")}`;
+}
+
+function myIndex() {
+  const m = new Map();
+  for (const i of myItems) m.set(itemKey(i), i);
+  return m;
+}
+
+// « Toi : ★★★★ » sur les fiches d'un ami que j'ai aussi.
+function mineLabel(it) {
+  if (!viewing || !user) return null;
+  const mine = myIndex().get(itemKey(it));
+  if (!mine) return null;
+  return el("span", { class: "mine" }, `Toi : ${mine.rating ? stars(mine.rating) : statusLabel(mine.status, mine.type)}`);
 }
 
 // ---------- Fiche (ajout / modification / consultation) ----------
@@ -481,7 +531,10 @@ function openForm(id = null) {
   $("#type-seg").hidden = readOnly;
   $(".cover-actions").hidden = readOnly;
   $("#btn-lookup").hidden = readOnly;
-  for (const f of dlg.querySelectorAll("input, select, textarea")) f.disabled = readOnly && f.type !== "file";
+  for (const f of dlg.querySelectorAll("input, select, textarea")) {
+    if (f.closest("#reactions")) continue; // on peut réagir même en lecture seule
+    f.disabled = readOnly && f.type !== "file";
+  }
 
   $("#f-title").value = draft.title;
   $("#f-creator").value = draft.creator;
@@ -494,6 +547,8 @@ function openForm(id = null) {
   renderStatusSelect();
   renderStars();
   renderCover();
+  renderCopyButton(existing);
+  openReactions(existing);
 
   dlg.showModal();
   dlg.querySelector(".sheet-body").scrollTop = 0;
@@ -593,6 +648,240 @@ $("#form-item").addEventListener("submit", async (e) => {
 });
 
 $("#btn-cancel").addEventListener("click", () => dlg.close());
+dlg.addEventListener("close", () => {
+  if (unsubReactions) { unsubReactions(); unsubReactions = null; }
+});
+
+// ---------- « Je l'ajoute aussi » ----------
+
+function renderCopyButton(existing) {
+  const btn = $("#btn-copy");
+  btn.hidden = !(viewing && user && existing);
+  if (btn.hidden) return;
+  const have = myIndex().has(itemKey(existing));
+  btn.disabled = have;
+  btn.textContent = have ? "✓ Déjà dans ta bibliothèque" : `➕ Je l'ajoute aussi (${statusLabel("a_faire", existing.type)})`;
+}
+
+$("#btn-copy").addEventListener("click", async () => {
+  const src = items.find((i) => i.id === editingId);
+  if (!src || !user) return;
+  const now = Date.now();
+  const copy = {
+    id: newId(), type: src.type, title: src.title, creator: src.creator || "", year: src.year || "",
+    status: "a_faire", progress: "", rating: 0, date: "", notes: "", cover: safeImg(src.cover),
+    createdAt: now, updatedAt: now,
+  };
+  try {
+    await cloud.saveItem(user.uid, copy);
+    myItems = [...myItems, copy];
+    renderCopyButton(src);
+    render();
+    toast(`Ajouté à ta liste « ${statusLabel("a_faire", src.type)} » ✓`);
+  } catch (e) {
+    toast("Ajout impossible pour l'instant.");
+  }
+});
+
+// ---------- Réactions ----------
+
+const EMOJIS = ["👍", "❤️", "😂", "🔥", "😮", "😢"];
+let myReaction = { emoji: "", comment: "" };
+
+function openReactions(existing) {
+  if (unsubReactions) { unsubReactions(); unsubReactions = null; }
+  const box = $("#reactions");
+  box.hidden = !existing || !user;
+  if (box.hidden) return;
+  const ownerUid = viewing ? viewing.uid : user.uid;
+  const canReact = !!viewing;
+  $("#reaction-form").hidden = !canReact;
+  $("#reaction-list").replaceChildren(el("p", { class: "muted small" }, "…"));
+  myReaction = { emoji: "", comment: "" };
+  $("#reaction-comment").value = "";
+  renderEmojiRow();
+  unsubReactions = cloud.watchReactions(ownerUid, existing.id, (list) => {
+    list.sort((a, b) => (b.at || 0) - (a.at || 0));
+    const mine = list.find((r) => r.from === user.uid);
+    if (mine && canReact && !myReaction.touched) {
+      myReaction = { emoji: mine.emoji || "", comment: mine.comment || "" };
+      $("#reaction-comment").value = myReaction.comment;
+      renderEmojiRow();
+    }
+    const lb = $("#reaction-list");
+    lb.replaceChildren();
+    if (!list.length) {
+      lb.append(el("p", { class: "muted small" }, canReact ? `Sois le premier à réagir !` : "Pas encore de réaction de tes amis."));
+      return;
+    }
+    for (const r of list) {
+      const canDelete = r.from === user.uid || !viewing;
+      lb.append(el("div", { class: "reaction" },
+        el("span", { class: "emo" }, r.emoji || "💬"),
+        el("div", {},
+          el("span", { class: "who" }, r.from === user.uid ? "Toi" : (r.name || "Un ami")),
+          r.comment ? el("div", { class: "txt" }, r.comment) : null,
+          el("span", { class: "muted small" }, timeAgo(r.at)),
+        ),
+        canDelete ? el("button", {
+          type: "button", class: "del", "aria-label": "Retirer cette réaction",
+          onclick: () => cloud.removeReaction(ownerUid, existing.id, r.from).catch(() => toast("Impossible de retirer.")),
+        }, "✕") : null,
+      ));
+    }
+  });
+}
+
+function renderEmojiRow() {
+  const row = $("#emoji-row");
+  row.replaceChildren();
+  for (const e of EMOJIS) {
+    row.append(el("button", {
+      type: "button", class: myReaction.emoji === e ? "on" : "", "aria-label": `Réagir ${e}`,
+      onclick: () => { myReaction.emoji = myReaction.emoji === e ? "" : e; myReaction.touched = true; renderEmojiRow(); },
+    }, e));
+  }
+}
+
+$("#btn-react").addEventListener("click", async () => {
+  const it = items.find((i) => i.id === editingId);
+  if (!it || !viewing || !user) return;
+  const comment = $("#reaction-comment").value.trim().slice(0, 300);
+  if (!myReaction.emoji && !comment) {
+    toast("Choisis un emoji ou écris un petit mot.");
+    return;
+  }
+  const btn = $("#btn-react");
+  btn.disabled = true;
+  try {
+    await cloud.react(viewing.uid, it, { uid: user.uid, name: myName() }, { emoji: myReaction.emoji, comment });
+    myReaction.touched = false;
+    toast(`Envoyé à ${viewing.name} ✓`);
+  } catch (e) {
+    toast("Envoi impossible pour l'instant.");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- Fil des amis ----------
+
+function timeAgo(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, (Date.now() - ts) / 1000);
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+  if (s < 86400 * 7) return `il y a ${Math.floor(s / 86400)} j`;
+  return new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+
+function activityVerb(it) {
+  const reads = it.type === "livre" || it.type === "manga";
+  switch (it.status) {
+    case "termine": return reads ? "a lu" : "a vu";
+    case "en_cours": return reads ? "lit" : "regarde";
+    case "a_faire": return reads ? "veut lire" : "veut voir";
+    case "attente_suite": return "attend la suite de";
+    case "abandonne": return "a abandonné";
+    default: return "a ajouté";
+  }
+}
+
+function feedThumb(it) {
+  const t = TYPES[it.type] || TYPES.livre;
+  const th = el("div", { class: "thumb" });
+  if (safeImg(it.cover)) {
+    const img = el("img", { src: safeImg(it.cover), alt: "", loading: "lazy" });
+    img.onerror = () => th.replaceChildren(t.emoji);
+    th.append(img);
+  } else th.append(t.emoji);
+  return th;
+}
+
+function lastSeenKey() { return `ma-biblio-vu-${user ? user.uid : ""}`; }
+function lastSeen() { try { return Number(localStorage.getItem(lastSeenKey())) || 0; } catch (e) { return 0; } }
+
+function renderFeedBadge() {
+  const badge = $("#feed-badge");
+  const n = user ? inbox.filter((m) => (m.at || 0) > lastSeen() && m.from !== user.uid).length : 0;
+  badge.hidden = n === 0;
+  badge.textContent = n > 9 ? "9+" : String(n);
+  $("#btn-feed").hidden = !user;
+}
+
+const dlgFeed = $("#dlg-feed");
+$("#btn-feed-close").addEventListener("click", () => dlgFeed.close());
+$("#btn-feed").addEventListener("click", () => {
+  if (!user) return;
+  renderInbox();
+  dlgFeed.showModal();
+  try { localStorage.setItem(lastSeenKey(), String(Date.now())); } catch (e) { /* rien */ }
+  renderFeedBadge();
+  loadFeed();
+});
+
+function renderInbox() {
+  const box = $("#inbox-list");
+  box.replaceChildren();
+  const list = inbox.filter((m) => m.from !== user.uid);
+  if (!list.length) {
+    box.append(el("p", { class: "muted small" }, "Quand un ami réagit à un de tes livres ou films, ça s'affiche ici."));
+    return;
+  }
+  const seen = lastSeen();
+  for (const m of list.slice(0, 20)) {
+    const mine = myItems.find((i) => i.id === m.itemId);
+    box.append(el("button", {
+      type: "button", class: "feed-item",
+      onclick: () => { dlgFeed.close(); if (viewing) { pendingOpenId = m.itemId; openMine(); } else if (mine) openForm(m.itemId); },
+    },
+      mine ? feedThumb(mine) : el("div", { class: "thumb" }, m.emoji || "💬"),
+      el("div", { class: "feed-text" },
+        el("strong", {}, m.fromName || "Un ami"), ` a réagi ${m.emoji || ""} à `, el("strong", {}, m.itemTitle || "un élément"),
+        m.comment ? el("span", { class: "quote" }, `« ${m.comment} »`) : null,
+        el("span", { class: "when" }, `${(m.at || 0) > seen ? "🆕 " : ""}${timeAgo(m.at)}`),
+      ),
+    ));
+  }
+}
+
+async function loadFeed() {
+  const box = $("#feed-list");
+  const friends = (profile && profile.friends) || [];
+  if (!friends.length) {
+    box.replaceChildren(el("p", { class: "muted small" }, "Ajoute des amis (ouvre le lien de partage d'un ami puis « Ajouter à mes amis ») pour voir ce qu'ils lisent et regardent."));
+    return;
+  }
+  box.replaceChildren(el("p", { class: "muted small" }, "Chargement…"));
+  const all = [];
+  await Promise.all(friends.map(async (f) => {
+    try {
+      const list = await cloud.getRecentItems(f.uid, 8);
+      for (const it of list) all.push({ f, it });
+    } catch (e) { /* bibliothèque plus partagée */ }
+  }));
+  all.sort((a, b) => (b.it.updatedAt || 0) - (a.it.updatedAt || 0));
+  box.replaceChildren();
+  if (!all.length) {
+    box.append(el("p", { class: "muted small" }, "Rien de neuf pour l'instant chez tes amis."));
+    return;
+  }
+  for (const { f, it } of all.slice(0, 40)) {
+    box.append(el("button", {
+      type: "button", class: "feed-item",
+      onclick: () => { dlgFeed.close(); pendingOpenId = it.id; openFriend(f.uid); },
+    },
+      feedThumb(it),
+      el("div", { class: "feed-text" },
+        el("strong", {}, f.name), ` ${activityVerb(it)} `, el("strong", {}, it.title),
+        it.status === "en_cours" && it.progress ? ` (${it.progress})` : "",
+        it.rating ? el("span", { class: "mini-stars" }, ` ${stars(it.rating)}`) : null,
+        el("span", { class: "when" }, timeAgo(it.updatedAt)),
+      ),
+    ));
+  }
+}
 
 let deleteArmed = false;
 $("#btn-delete").addEventListener("click", (e) => {

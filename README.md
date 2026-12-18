@@ -16,6 +16,8 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Progression (tome, épisode…), note sur 5, date, avis.
 - Filtres par type et par statut, recherche.
 - Export / import d'une sauvegarde (fichier JSON).
+- Entre amis : bouton « Je l'ajoute aussi », réactions (emoji + petit mot), fil 👥 « Quoi de neuf chez mes amis » et réactions reçues, filtre « En commun ».
+- Installable comme une appli (iPhone, Android, ordinateur) : icône et manifeste.
 
 ## Comptes et partage
 

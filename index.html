@@ -9,20 +9,24 @@
   <meta name="apple-mobile-web-app-title" content="Ma Biblio">
   <meta name="description" content="Ma Biblio : garde la liste de tout ce que tu as lu et vu (livres, mangas, films, séries, animés) et partage-la avec tes amis.">
   <title>Ma Biblio</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
   <!-- Chargement -->
   <section id="screen-loading" class="center-screen">
-    <p class="logo">📚🎬</p>
+    <img class="app-logo" src="icons/icon-192.png" alt="" width="88" height="88">
     <p class="muted">Chargement…</p>
   </section>
 
   <!-- Connexion -->
   <section id="screen-auth" class="center-screen" hidden>
     <div class="auth-card">
-      <p class="logo">📚🎬</p>
+      <img class="app-logo" src="icons/icon-192.png" alt="" width="88" height="88">
       <h1>Ma Biblio</h1>
       <p class="muted">Tout ce que tu as lu et vu, au même endroit. Et partage-le avec tes amis.</p>
 
@@ -61,7 +65,10 @@
     <header class="top">
       <div class="top-row">
         <h1 id="app-title">Ma Biblio</h1>
-        <button class="icon-btn" id="btn-menu" aria-label="Mon compte, partage et amis">☰</button>
+        <div class="top-actions">
+          <button class="icon-btn" id="btn-feed" aria-label="Fil des amis et réactions">👥<span class="dot" id="feed-badge" hidden></span></button>
+          <button class="icon-btn" id="btn-menu" aria-label="Mon compte, partage et amis">☰</button>
+        </div>
       </div>
       <div class="viewer-bar" id="viewer-bar" hidden></div>
       <input id="search" type="search" placeholder="Rechercher un titre, un auteur…" autocomplete="off">
@@ -159,6 +166,20 @@
           <textarea id="f-notes" rows="3" placeholder="Ce que j'en ai pensé…"></textarea>
         </label>
 
+        <button type="button" class="btn" id="btn-copy" hidden>➕ Je l'ajoute aussi à ma liste</button>
+
+        <section class="reactions" id="reactions" hidden>
+          <h3>Réactions</h3>
+          <div id="reaction-list" class="reaction-list"></div>
+          <div id="reaction-form" class="reaction-form" hidden>
+            <div class="emoji-row" id="emoji-row"></div>
+            <div class="with-btn">
+              <input id="reaction-comment" class="plain-input" maxlength="300" placeholder="Un petit mot ?" autocomplete="off">
+              <button type="button" class="btn small" id="btn-react">Envoyer</button>
+            </div>
+          </div>
+        </section>
+
         <button type="button" class="btn danger" id="btn-delete" hidden>Supprimer de ma bibliothèque</button>
       </div>
     </form>
@@ -223,8 +244,27 @@
     </div>
   </dialog>
 
+  <!-- Fil des amis -->
+  <dialog id="dlg-feed" class="sheet">
+    <div class="sheet-head">
+      <span></span>
+      <h2>Mes amis</h2>
+      <button type="button" class="link" id="btn-feed-close">Fermer</button>
+    </div>
+    <div class="sheet-body">
+      <section class="block" id="inbox-block">
+        <h3>💬 Réactions reçues</h3>
+        <div id="inbox-list" class="feed"></div>
+      </section>
+      <section class="block">
+        <h3>📰 Quoi de neuf chez mes amis</h3>
+        <div id="feed-list" class="feed"></div>
+      </section>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

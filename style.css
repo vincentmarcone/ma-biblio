@@ -233,3 +233,92 @@ dialog.sheet::backdrop { background: rgba(0,0,0,0.6); }
 .danger-link { color: var(--danger); justify-self: auto; }
 .field input:disabled, .field select:disabled, .field textarea:disabled { opacity: 1; color: var(--text); -webkit-text-fill-color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+
+/* ---------- Entre amis ---------- */
+.top-actions { display: flex; gap: 8px; }
+.icon-btn { position: relative; }
+.dot {
+  position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--danger); color: #fff; font-size: 0.7rem; font-weight: 700;
+  display: grid; place-items: center;
+}
+.feed { display: grid; gap: 8px; }
+.feed-item {
+  display: flex; gap: 10px; align-items: center; width: 100%; text-align: left;
+  background: var(--card-2); border: 0; border-radius: 12px; padding: 8px; cursor: pointer;
+}
+.feed-item .thumb { width: 40px; height: 58px; font-size: 1.1rem; border-radius: 6px; }
+.feed-text { min-width: 0; flex: 1; font-size: 0.92rem; }
+.feed-text strong { font-weight: 700; }
+.feed-text .when { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+.feed-text .quote { display: block; color: var(--text); font-style: italic; margin-top: 2px; overflow-wrap: anywhere; }
+.reactions { display: grid; gap: 10px; background: var(--card); border-radius: var(--radius); padding: 12px; }
+.reactions h3 { margin: 0; font-size: 1rem; }
+.reaction-list { display: grid; gap: 6px; }
+.reaction { display: flex; gap: 8px; align-items: flex-start; font-size: 0.92rem; }
+.reaction .emo { font-size: 1.3rem; line-height: 1; }
+.reaction .who { font-weight: 600; }
+.reaction .txt { overflow-wrap: anywhere; }
+.reaction .del { margin-left: auto; color: var(--muted); background: none; border: 0; cursor: pointer; font-size: 1rem; }
+.reaction-form { display: grid; gap: 8px; }
+.emoji-row { display: flex; gap: 6px; }
+.emoji-row button {
+  font-size: 1.4rem; background: var(--card-2); border: 2px solid transparent; border-radius: 12px;
+  width: 48px; height: 44px; cursor: pointer;
+}
+.emoji-row button.on { border-color: var(--accent); }
+.mine { font-size: 0.78rem; color: var(--accent); }
+.chip.common.on { background: #34c759; border-color: #34c759; color: #062b12; }
+
+/* ---------- Adapté à chaque écran ---------- */
+
+/* Survol et curseur sur ordinateur (souris ou pavé tactile). */
+@media (hover: hover) and (pointer: fine) {
+  .item:hover, .feed-item:hover, .result:hover { background: var(--card-2); }
+  .chip:hover:not(.on) { border-color: var(--muted); }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .icon-btn:hover { background: var(--card-2); }
+  .link:hover { text-decoration: underline; }
+  .fab:hover { transform: scale(1.06); }
+  .fab { transition: transform 0.15s; }
+}
+
+/* Contour visible au clavier (Tab). */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Tablettes et ordinateurs : contenu centré, fiches en grille. */
+@media (min-width: 760px) {
+  .top { padding-left: 24px; padding-right: 24px; }
+  .top > * { max-width: 1100px; margin-left: auto; margin-right: auto; }
+  #search { display: block; }
+  h1 { font-size: 2rem; }
+  .chips { flex-wrap: wrap; overflow: visible; }
+  main { max-width: 1148px; padding: 16px 24px calc(110px + var(--safe-b)); }
+  .list { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .item { padding: 12px; }
+  .thumb { width: 72px; height: 104px; }
+  dialog.sheet { margin: auto; border-radius: 18px; max-height: 88vh; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+  .auth-card { max-width: 420px; background: var(--card); padding: 28px; border-radius: 20px; }
+  .toast { bottom: 32px; }
+  .fab { right: max(24px, calc((100vw - 1100px) / 2)); bottom: 28px; }
+}
+
+/* Grands écrans : un peu plus d'air. */
+@media (min-width: 1200px) {
+  .list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Petits téléphones (Android compacts, iPhone SE). */
+@media (max-width: 360px) {
+  .seg button { font-size: 0.7rem; }
+  .two { grid-template-columns: 1fr; }
+  .cover-preview { width: 80px; height: 116px; }
+  .emoji-row button { width: 40px; }
+}
+
+/* Champs : texte à 16px minimum pour éviter le zoom automatique sur iPhone. */
+input, select, textarea { font-size: 16px; }
+
+/* Android : pas de surlignage bleu au toucher, défilement fluide dans les fiches. */
+.sheet-body { overscroll-behavior: contain; }
+.app-logo { display: block; margin: 0 auto; border-radius: 22px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
