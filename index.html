@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Ma Biblio">
   <meta name="description" content="Ma Biblio : garde la liste de tout ce que tu as lu et vu (livres, mangas, films, séries, animés) et partage-la avec tes amis.">
   <title>Ma Biblio</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -32,18 +32,18 @@
 
       <div class="sep"><span>ou avec ton e-mail</span></div>
 
-      <form id="auth-form" novalidate>
+      <form id="auth-form" name="connexion" action="#" method="post" novalidate>
         <label class="field" id="auth-name-field" hidden>
           <span>Prénom ou pseudo</span>
-          <input id="auth-name" autocomplete="nickname" maxlength="40">
+          <input id="auth-name" name="name" autocomplete="nickname" maxlength="40">
         </label>
         <label class="field">
           <span>E-mail</span>
-          <input id="auth-email" type="email" autocomplete="email" inputmode="email">
+          <input id="auth-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off">
         </label>
         <label class="field">
           <span>Mot de passe</span>
-          <input id="auth-password" type="password" autocomplete="current-password" minlength="6">
+          <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6">
         </label>
         <p class="auth-error" id="auth-error" role="alert"></p>
         <button type="submit" class="btn" id="auth-submit">Se connecter</button>
@@ -225,6 +225,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

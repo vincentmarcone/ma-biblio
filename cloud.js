@@ -4,9 +4,9 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  sendPasswordResetEmail, updateProfile, signOut, setPersistence, browserLocalPersistence,
+  sendPasswordResetEmail, updateProfile, signOut,
   connectAuthEmulator, deleteUser,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
@@ -25,9 +25,13 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// La connexion est gardée sur l'appareil (IndexedDB, sinon localStorage) :
+// une fois connecté, on arrive directement dans sa bibliothèque.
+const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 auth.languageCode = "fr";
-setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 // Tests sur l'ordinateur de développement : émulateurs locaux, jamais en ligne.
 const LOCAL_TEST = location.hostname === "localhost" && new URLSearchParams(location.search).has("emu");

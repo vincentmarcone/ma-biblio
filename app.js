@@ -2,7 +2,7 @@
 // Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
 // et peut être partagée en lecture seule avec ses amis via un lien.
 
-import * as cloud from "./cloud.js?v=6";
+import * as cloud from "./cloud.js?v=7";
 
 // ---------- Réglages ----------
 
@@ -194,11 +194,26 @@ $("#auth-forgot").addEventListener("click", async () => {
 
 // ---------- Démarrage ----------
 
+// Mémorise qu'on était connecté pour afficher la bibliothèque tout de suite au prochain lancement.
+const SESSION_KEY = "ma-biblio-connecte";
+function rememberSession(on) {
+  try { on ? localStorage.setItem(SESSION_KEY, "1") : localStorage.removeItem(SESSION_KEY); } catch (e) { /* stockage indisponible */ }
+}
+function wasConnected() {
+  try { return localStorage.getItem(SESSION_KEY) === "1"; } catch (e) { return false; }
+}
+
 const params = new URLSearchParams(location.search);
+if (wasConnected() && !params.get("biblio")) {
+  showScreen("app");
+  renderViewerBar();
+  render();
+}
 const sharedUid = params.get("biblio");
 
 cloud.watchUser(async (u) => {
   user = u;
+  rememberSession(!!u);
   if (unsubProfile) { unsubProfile(); unsubProfile = null; }
 
   if (u) {
