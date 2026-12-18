@@ -1,7 +1,8 @@
 // Ma Biblio — bibliothèque personnelle (livres, mangas, films, séries, animés)
-// Tout est enregistré dans le navigateur (localStorage). Aucune dépendance.
+// Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
+// et peut être partagée en lecture seule avec ses amis via un lien.
 
-"use strict";
+import * as cloud from "./cloud.js?v=4";
 
 // ---------- Réglages ----------
 
@@ -27,40 +28,23 @@ function statusLabel(status, type) {
   }
 }
 
-const STORAGE_KEY = "ma-biblio-v1";
+const LOCAL_KEY = "ma-biblio-v1"; // ancienne version (avant les comptes)
+const APP_URL = location.origin + location.pathname;
 
-// ---------- Données ----------
+// ---------- État ----------
 
-let items = load();
+let user = null; // compte connecté
+let profile = null; // { name, shared, friends: [{uid, name}] }
+let items = []; // bibliothèque affichée (la mienne ou celle d'un ami)
+let viewing = null; // { uid, name } quand on regarde la bibliothèque d'un ami
 let filterType = "tout";
 let filterStatus = "tout";
 let query = "";
 let editingId = null;
-let draft = null; // fiche en cours de saisie
-
-function load() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const data = raw ? JSON.parse(raw) : [];
-    return Array.isArray(data) ? data : [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function save() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    return true;
-  } catch (e) {
-    toast("Plus de place pour enregistrer : exporte puis retire quelques photos.");
-    return false;
-  }
-}
-
-function newId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
+let readOnly = false;
+let draft = null;
+let unsubItems = null;
+let unsubProfile = null;
 
 // ---------- Outils ----------
 
@@ -91,20 +75,264 @@ function toast(msg) {
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 2600);
+  toastTimer = setTimeout(() => (t.hidden = true), 2800);
 }
 
 function stars(n) {
   return n ? "★".repeat(n) + "☆".repeat(5 - n) : "";
 }
 
-function formatDate(iso) {
-  if (!iso) return "";
-  const d = new Date(iso + "T12:00:00");
-  return isNaN(d) ? "" : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-// ---------- Affichage de la liste ----------
+function myName() {
+  return (profile && profile.name) || (user && (user.displayName || (user.email || "").split("@")[0])) || "Moi";
+}
+
+function authError(e) {
+  const code = (e && e.code) || "";
+  const map = {
+    "auth/invalid-email": "Adresse e-mail invalide.",
+    "auth/missing-password": "Il manque le mot de passe.",
+    "auth/weak-password": "Mot de passe trop court (6 caractères minimum).",
+    "auth/email-already-in-use": "Un compte existe déjà avec cet e-mail : connecte-toi.",
+    "auth/invalid-credential": "E-mail ou mot de passe incorrect.",
+    "auth/wrong-password": "E-mail ou mot de passe incorrect.",
+    "auth/user-not-found": "Aucun compte avec cet e-mail.",
+    "auth/too-many-requests": "Trop d'essais. Réessaie dans quelques minutes.",
+    "auth/popup-blocked": "La fenêtre Google a été bloquée. Ouvre l'appli dans Safari, ou utilise l'e-mail.",
+    "auth/popup-closed-by-user": "",
+    "auth/cancelled-popup-request": "",
+    "auth/network-request-failed": "Pas de connexion internet.",
+  };
+  return code in map ? map[code] : "Une erreur est survenue. Réessaie.";
+}
+
+// ---------- Écrans ----------
+
+function showScreen(name) {
+  $("#screen-auth").hidden = name !== "auth";
+  $("#screen-app").hidden = name !== "app";
+  $("#screen-loading").hidden = name !== "loading";
+}
+
+// ---------- Connexion ----------
+
+let authMode = "login";
+let pendingName = "";
+
+function renderAuthMode() {
+  const signup = authMode === "signup";
+  $("#auth-name-field").hidden = !signup;
+  $("#auth-submit").textContent = signup ? "Créer mon compte" : "Se connecter";
+  $("#auth-switch").textContent = signup ? "J'ai déjà un compte" : "Créer un compte";
+  $("#auth-forgot").hidden = signup;
+  $("#auth-password").autocomplete = signup ? "new-password" : "current-password";
+  $("#auth-error").textContent = "";
+}
+
+$("#auth-switch").addEventListener("click", () => {
+  authMode = authMode === "login" ? "signup" : "login";
+  renderAuthMode();
+});
+
+$("#auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("#auth-email").value.trim();
+  const password = $("#auth-password").value;
+  const name = $("#auth-name").value.trim();
+  const btn = $("#auth-submit");
+  $("#auth-error").textContent = "";
+  if (authMode === "signup" && !name) {
+    $("#auth-error").textContent = "Indique ton prénom ou un pseudo.";
+    return;
+  }
+  btn.disabled = true;
+  try {
+    if (authMode === "signup") {
+      pendingName = name;
+      await cloud.signupEmail(name, email, password);
+    } else {
+      await cloud.loginEmail(email, password);
+    }
+  } catch (err) {
+    $("#auth-error").textContent = authError(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#auth-google").addEventListener("click", async () => {
+  $("#auth-error").textContent = "";
+  try {
+    await cloud.loginGoogle();
+  } catch (err) {
+    $("#auth-error").textContent = authError(err);
+  }
+});
+
+$("#auth-forgot").addEventListener("click", async () => {
+  const email = $("#auth-email").value.trim();
+  if (!email) {
+    $("#auth-error").textContent = "Tape ton e-mail au-dessus, puis appuie de nouveau ici.";
+    return;
+  }
+  try {
+    await cloud.resetPassword(email);
+    toast("E-mail envoyé pour choisir un nouveau mot de passe.");
+  } catch (err) {
+    $("#auth-error").textContent = authError(err);
+  }
+});
+
+// ---------- Démarrage ----------
+
+const params = new URLSearchParams(location.search);
+const sharedUid = params.get("biblio");
+
+cloud.watchUser(async (u) => {
+  user = u;
+  if (unsubProfile) { unsubProfile(); unsubProfile = null; }
+
+  if (u) {
+    await ensureProfile();
+    unsubProfile = cloud.watchProfile(u.uid, (p) => {
+      if (p) profile = p;
+      renderMenu();
+      renderViewerBar();
+    });
+    await importLocalItems();
+  } else {
+    profile = null;
+  }
+
+  if (sharedUid && (!u || sharedUid !== u.uid) && !viewing) {
+    openFriend(sharedUid);
+  } else if (u) {
+    openMine();
+  } else {
+    showScreen("auth");
+    renderAuthMode();
+  }
+});
+
+async function ensureProfile() {
+  try {
+    const p = await cloud.getProfile(user.uid);
+    if (p) {
+      profile = p;
+      return;
+    }
+    profile = { name: pendingName || user.displayName || (user.email || "").split("@")[0], shared: false, friends: [] };
+    await cloud.saveProfile(user.uid, profile);
+  } catch (e) {
+    profile = profile || { name: user.displayName || "", shared: false, friends: [] };
+  }
+}
+
+// Reprend la liste enregistrée sur le téléphone avant la création des comptes.
+async function importLocalItems() {
+  let local = [];
+  try {
+    local = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]");
+  } catch (e) { /* rien */ }
+  if (!Array.isArray(local) || !local.length) return;
+  try {
+    await cloud.saveMany(user.uid, local.filter((i) => i && i.id && i.title));
+    localStorage.setItem(LOCAL_KEY + "-sauvegarde", JSON.stringify(local));
+    localStorage.removeItem(LOCAL_KEY);
+    toast(`${local.length} élément${local.length > 1 ? "s" : ""} repris de ce téléphone ✓`);
+  } catch (e) { /* on réessaiera au prochain lancement */ }
+}
+
+function listenTo(uid, onFail) {
+  if (unsubItems) unsubItems();
+  items = [];
+  render();
+  unsubItems = cloud.watchItems(uid, (list) => {
+    items = list;
+    render();
+  }, onFail);
+}
+
+function openMine() {
+  viewing = null;
+  history.replaceState(null, "", APP_URL);
+  showScreen("app");
+  listenTo(user.uid, () => toast("Impossible de charger ta bibliothèque. Vérifie ta connexion."));
+  renderViewerBar();
+  renderMenu();
+}
+
+async function openFriend(uid) {
+  showScreen("loading");
+  let p = null;
+  try {
+    p = await cloud.getProfile(uid);
+  } catch (e) { /* non partagée ou introuvable */ }
+  if (!p || !p.shared) {
+    viewing = null;
+    if (user) {
+      toast("Cette bibliothèque n'est pas (ou plus) partagée.");
+      openMine();
+    } else {
+      showScreen("auth");
+      renderAuthMode();
+      $("#auth-error").textContent = "Cette bibliothèque n'est pas (ou plus) partagée.";
+    }
+    return;
+  }
+  viewing = { uid, name: p.name || "un ami" };
+  history.replaceState(null, "", `${APP_URL}?biblio=${encodeURIComponent(uid)}`);
+  filterType = "tout";
+  filterStatus = "tout";
+  showScreen("app");
+  listenTo(uid, () => toast("Impossible de charger cette bibliothèque."));
+  renderViewerBar();
+  renderMenu();
+}
+
+// ---------- Barre « bibliothèque d'un ami » ----------
+
+function renderViewerBar() {
+  const bar = $("#viewer-bar");
+  const isViewing = !!viewing;
+  bar.hidden = !isViewing;
+  $("#btn-add").hidden = isViewing;
+  $("#app-title").textContent = isViewing ? `Biblio de ${viewing.name}` : "Ma Biblio";
+  if (!isViewing) return;
+
+  bar.replaceChildren();
+  const friends = (profile && profile.friends) || [];
+  const already = friends.some((f) => f.uid === viewing.uid);
+  bar.append(el("span", {}, `👀 Tu regardes la bibliothèque de ${viewing.name}`));
+  const actions = el("div", { class: "viewer-actions" });
+  if (user) {
+    if (!already) actions.append(el("button", { class: "btn small", onclick: addFriend }, "⭐ Ajouter à mes amis"));
+    actions.append(el("button", { class: "btn small ghost", onclick: openMine }, "← Ma biblio"));
+  } else {
+    actions.append(el("button", { class: "btn small", onclick: () => { showScreen("auth"); renderAuthMode(); } }, "Créer ma bibliothèque"));
+  }
+  bar.append(actions);
+}
+
+async function addFriend() {
+  if (!user || !viewing) return;
+  const friends = ((profile && profile.friends) || []).filter((f) => f.uid !== viewing.uid);
+  friends.push({ uid: viewing.uid, name: viewing.name });
+  try {
+    await cloud.saveProfile(user.uid, { friends });
+    profile = { ...profile, friends };
+    toast(`${viewing.name} ajouté à tes amis ⭐`);
+    renderViewerBar();
+    renderMenu();
+  } catch (e) {
+    toast("Impossible d'ajouter cet ami pour l'instant.");
+  }
+}
+
+// ---------- Liste ----------
 
 function renderFilters() {
   const typeBar = $("#type-filter");
@@ -129,11 +357,11 @@ function renderFilters() {
       onclick: () => { filterStatus = key; render(); },
     }, label);
   statusBar.append(statusChip("tout", "Tous les statuts"));
-  const genericType = filterType === "tout" ? null : filterType;
+  const one = filterType === "tout" ? null : filterType;
   const labels = {
-    termine: genericType ? statusLabel("termine", genericType) : "Lu / Vu",
+    termine: one ? statusLabel("termine", one) : "Lu / Vu",
     en_cours: "En cours",
-    a_faire: genericType ? statusLabel("a_faire", genericType) : "À lire / À voir",
+    a_faire: one ? statusLabel("a_faire", one) : "À lire / À voir",
     attente_suite: "En attente d'une suite",
     abandonne: "Abandonné",
   };
@@ -156,6 +384,11 @@ function render() {
   const shown = visibleItems();
 
   $("#empty").hidden = items.length > 0;
+  $("#empty-text").textContent = viewing
+    ? `La bibliothèque de ${viewing.name} est encore vide.`
+    : "Ta bibliothèque est vide.";
+  $("#empty-hint").hidden = !!viewing;
+
   const done = shown.filter((i) => i.status === "termine").length;
   $("#summary").textContent = items.length
     ? `${shown.length} élément${shown.length > 1 ? "s" : ""} · ${done} terminé${done > 1 ? "s" : ""}`
@@ -174,7 +407,6 @@ function render() {
     } else {
       thumb.append(t.emoji);
     }
-
     const sub = [t.label, it.creator, it.year].filter(Boolean).join(" · ");
     list.append(
       el("li", { class: "item", onclick: () => openForm(it.id) },
@@ -193,7 +425,7 @@ function render() {
   }
 }
 
-// ---------- Formulaire ----------
+// ---------- Fiche (ajout / modification / consultation) ----------
 
 const dlg = $("#dlg-item");
 
@@ -208,15 +440,22 @@ function emptyDraft() {
 
 function openForm(id = null) {
   editingId = id;
+  readOnly = !!viewing;
   const existing = id ? items.find((i) => i.id === id) : null;
-  draft = existing ? { ...existing } : emptyDraft();
+  draft = existing ? { ...emptyDraft(), ...existing } : emptyDraft();
 
-  $("#form-title").textContent = existing ? "Modifier" : "Ajouter";
-  $("#btn-delete").hidden = !existing;
+  $("#form-title").textContent = readOnly ? (TYPES[draft.type] || TYPES.livre).label : existing ? "Modifier" : "Ajouter";
+  $("#btn-save").hidden = readOnly;
+  $("#btn-cancel").textContent = readOnly ? "Fermer" : "Annuler";
+  $("#btn-delete").hidden = !existing || readOnly;
   deleteArmed = false;
   $("#btn-delete").textContent = "Supprimer de ma bibliothèque";
   $("#lookup-results").hidden = true;
   $("#ocr-status").hidden = true;
+  $("#type-seg").hidden = readOnly;
+  $(".cover-actions").hidden = readOnly;
+  $("#btn-lookup").hidden = readOnly;
+  for (const f of dlg.querySelectorAll("input, select, textarea")) f.disabled = readOnly && f.type !== "file";
 
   $("#f-title").value = draft.title;
   $("#f-creator").value = draft.creator;
@@ -267,6 +506,7 @@ function renderStars() {
       el("button", {
         type: "button", "aria-label": `${n} sur 5`,
         class: n <= draft.rating ? "on" : "",
+        disabled: readOnly,
         onclick: () => { draft.rating = draft.rating === n ? 0 : n; renderStars(); },
       }, "★"),
     );
@@ -283,7 +523,7 @@ function renderCover() {
   } else {
     box.append(el("span", {}, "Pas d'image"));
   }
-  $("#btn-remove-cover").hidden = !draft.cover;
+  $("#btn-remove-cover").hidden = !draft.cover || readOnly;
 }
 
 function readForm() {
@@ -296,8 +536,9 @@ function readForm() {
   draft.notes = $("#f-notes").value.trim();
 }
 
-$("#form-item").addEventListener("submit", (e) => {
+$("#form-item").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (readOnly || !user) return;
   readForm();
   if (!draft.title) {
     toast("Il manque le titre.");
@@ -305,35 +546,36 @@ $("#form-item").addEventListener("submit", (e) => {
     return;
   }
   const now = Date.now();
-  if (editingId) {
-    const idx = items.findIndex((i) => i.id === editingId);
-    items[idx] = { ...draft, updatedAt: now };
-  } else {
-    items.push({ ...draft, id: newId(), createdAt: now, updatedAt: now });
-  }
-  if (save()) {
-    dlg.close();
+  const existing = editingId ? items.find((i) => i.id === editingId) : null;
+  const item = {
+    ...draft,
+    id: editingId || newId(),
+    createdAt: (existing && existing.createdAt) || now,
+    updatedAt: now,
+  };
+  dlg.close();
+  try {
+    // Avec le cache local, l'enregistrement est immédiat même sans réseau.
+    cloud.saveItem(user.uid, item).catch(() => toast("Enregistrement impossible. Réessaie."));
     toast(editingId ? "Modifié ✓" : "Ajouté à ta bibliothèque ✓");
-    render();
+  } catch (err) {
+    toast("Enregistrement impossible. Réessaie.");
   }
 });
 
 $("#btn-cancel").addEventListener("click", () => dlg.close());
 
-// Suppression en deux appuis (pas de fenêtre de confirmation système).
 let deleteArmed = false;
 $("#btn-delete").addEventListener("click", (e) => {
-  if (!editingId) return;
+  if (!editingId || !user) return;
   if (!deleteArmed) {
     deleteArmed = true;
     e.currentTarget.textContent = "Appuie encore pour confirmer la suppression";
     return;
   }
-  items = items.filter((i) => i.id !== editingId);
-  save();
+  cloud.removeItem(user.uid, editingId).catch(() => toast("Suppression impossible."));
   dlg.close();
   toast("Supprimé");
-  render();
 });
 
 $("#btn-remove-cover").addEventListener("click", () => {
@@ -343,7 +585,6 @@ $("#btn-remove-cover").addEventListener("click", () => {
 
 // ---------- Photo ----------
 
-// Réduit la photo pour ne pas remplir la mémoire du téléphone.
 function compressImage(file, maxSide = 480, quality = 0.75) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -382,7 +623,6 @@ for (const id of ["#photo-input", "#gallery-input"]) {
   });
 }
 
-// Lecture du titre sur la photo (Tesseract.js, chargé seulement si besoin)
 let tesseractLoading = null;
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve(window.Tesseract);
@@ -421,7 +661,6 @@ async function readTitleFromPhoto(file) {
   }
 }
 
-// Garde la ligne écrite le plus gros (souvent le titre sur une couverture).
 function pickTitle(data) {
   const lines = (data && data.lines) || [];
   let best = null;
@@ -473,7 +712,7 @@ const LOOKUPS = {
       cover: (show.image && show.image.medium) || "",
     }));
   },
-  // Films : Wikipédia en français (on garde les pages dont la description parle d'un film).
+  // Films : Wikipédia en français (on garde les pages dont la description commence par « film »).
   async film(q) {
     const url = "https://fr.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=15" +
       `&gsrsearch=${encodeURIComponent(q + " film")}` +
@@ -500,7 +739,7 @@ const LOOKUPS = {
 
 // Mangas et animés : AniList (gratuit, sans clé).
 async function anilist(q, type) {
-  const query = `query($s:String,$t:MediaType){Page(perPage:8){media(search:$s,type:$t,isAdult:false,sort:SEARCH_MATCH){
+  const gql = `query($s:String,$t:MediaType){Page(perPage:8){media(search:$s,type:$t,isAdult:false,sort:SEARCH_MATCH){
     title{romaji english} startDate{year} episodes volumes coverImage{large}
     studios(isMain:true){nodes{name}} staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}`;
   const ctrl = new AbortController();
@@ -509,7 +748,7 @@ async function anilist(q, type) {
     const res = await fetch("https://graphql.anilist.co", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query, variables: { s: q, t: type } }),
+      body: JSON.stringify({ query: gql, variables: { s: q, t: type } }),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new Error(res.status);
@@ -578,7 +817,6 @@ function applyResult(r) {
   draft.title = r.title;
   if (r.creator) draft.creator = r.creator;
   if (r.year) draft.year = r.year;
-  // Garde la photo prise par l'utilisateur, sinon prend la couverture trouvée.
   if (r.cover && !(draft.cover && draft.cover.startsWith("data:"))) draft.cover = r.cover;
   $("#f-title").value = draft.title;
   $("#f-creator").value = draft.creator;
@@ -589,17 +827,131 @@ function applyResult(r) {
   toast("Fiche remplie ✓");
 }
 
-// ---------- Sauvegarde (export / import) ----------
+// ---------- Menu (compte, partage, amis, sauvegarde) ----------
 
 const dlgMenu = $("#dlg-menu");
-$("#btn-menu").addEventListener("click", () => dlgMenu.showModal());
+$("#btn-menu").addEventListener("click", () => { renderMenu(); dlgMenu.showModal(); });
 $("#btn-menu-close").addEventListener("click", () => dlgMenu.close());
 
+function shareLink() {
+  return `${APP_URL}?biblio=${encodeURIComponent(user.uid)}`;
+}
+
+function renderMenu() {
+  $("#menu-account").hidden = !user;
+  $("#menu-guest").hidden = !!user;
+  if (!user) return;
+  $("#menu-name").textContent = myName();
+  $("#menu-email").textContent = user.email || "";
+
+  const shared = !!(profile && profile.shared);
+  $("#share-toggle").checked = shared;
+  $("#share-on").hidden = !shared;
+  $("#share-link").textContent = shareLink();
+
+  const box = $("#friends-list");
+  box.replaceChildren();
+  const friends = (profile && profile.friends) || [];
+  if (!friends.length) {
+    box.append(el("p", { class: "muted small" }, "Ouvre le lien qu'un ami t'envoie, puis appuie sur « Ajouter à mes amis » : il apparaîtra ici."));
+  }
+  for (const f of friends) {
+    box.append(
+      el("div", { class: "friend" },
+        el("button", { class: "friend-open", onclick: () => { dlgMenu.close(); openFriend(f.uid); } }, `👤 ${f.name}`),
+        el("button", { class: "link danger-link", "aria-label": `Retirer ${f.name}`, onclick: () => removeFriend(f.uid) }, "Retirer"),
+      ),
+    );
+  }
+}
+
+async function removeFriend(uid) {
+  const friends = ((profile && profile.friends) || []).filter((f) => f.uid !== uid);
+  try {
+    await cloud.saveProfile(user.uid, { friends });
+    profile = { ...profile, friends };
+    renderMenu();
+    renderViewerBar();
+  } catch (e) {
+    toast("Impossible pour l'instant.");
+  }
+}
+
+$("#share-toggle").addEventListener("change", async (e) => {
+  const shared = e.target.checked;
+  try {
+    await cloud.saveProfile(user.uid, { shared, name: myName() });
+    profile = { ...profile, shared };
+    renderMenu();
+    toast(shared ? "Ta bibliothèque est partagée 🔗" : "Partage désactivé : le lien ne marche plus.");
+  } catch (err) {
+    e.target.checked = !shared;
+    toast("Impossible de changer le partage pour l'instant.");
+  }
+});
+
+$("#btn-share").addEventListener("click", async () => {
+  const url = shareLink();
+  const text = `Viens voir ce que j'ai lu et vu sur Ma Biblio 📚🎬`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Ma Biblio", text, url });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Lien copié ✓");
+  } catch (e) {
+    toast("Copie impossible : sélectionne le lien à la main.");
+  }
+});
+
+$("#btn-rename").addEventListener("click", async () => {
+  const field = $("#rename-input");
+  const box = $("#rename-box");
+  if (box.hidden) {
+    field.value = myName();
+    box.hidden = false;
+    $("#btn-rename").textContent = "Valider";
+    field.focus();
+    return;
+  }
+  const name = field.value.trim();
+  if (!name) return;
+  try {
+    await cloud.saveProfile(user.uid, { name });
+    profile = { ...profile, name };
+    box.hidden = true;
+    $("#btn-rename").textContent = "Changer mon nom";
+    renderMenu();
+    toast("Nom mis à jour ✓");
+  } catch (e) {
+    toast("Impossible pour l'instant.");
+  }
+});
+
+$("#btn-logout").addEventListener("click", async () => {
+  dlgMenu.close();
+  if (unsubItems) { unsubItems(); unsubItems = null; }
+  viewing = null;
+  items = [];
+  await cloud.logout();
+});
+
+$("#btn-guest-login").addEventListener("click", () => {
+  dlgMenu.close();
+  showScreen("auth");
+  renderAuthMode();
+});
+
+// Sauvegarde : export / import d'un fichier
 $("#btn-export").addEventListener("click", async () => {
-  const json = JSON.stringify({ app: "ma-biblio", version: 1, exportedAt: new Date().toISOString(), items }, null, 2);
-  const name = `ma-biblio-${new Date().toISOString().slice(0, 10)}.json`;
+  const json = JSON.stringify({ app: "ma-biblio", version: 2, exportedAt: new Date().toISOString(), items }, null, 2);
+  const name = `ma-biblio-${new Date().toLocaleDateString("fr-CA")}.json`;
   const file = new File([json], name, { type: "application/json" });
-  // Sur iPhone, la feuille de partage permet d'enregistrer dans Fichiers.
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: "Ma Biblio" });
@@ -617,31 +969,24 @@ $("#btn-export").addEventListener("click", async () => {
 $("#import-input").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
-  if (!file) return;
+  if (!file || !user) return;
   try {
     const data = JSON.parse(await file.text());
     const incoming = Array.isArray(data) ? data : data.items;
     if (!Array.isArray(incoming)) throw new Error("format");
     const known = new Set(items.map((i) => i.id));
-    let added = 0;
-    for (const it of incoming) {
-      if (!it || !it.title) continue;
-      if (it.id && known.has(it.id)) continue;
-      items.push({ ...emptyDraft(), ...it, id: it.id || newId() });
-      added++;
-    }
-    save();
-    render();
+    const toAdd = incoming
+      .filter((it) => it && it.title && !(it.id && known.has(it.id)))
+      .map((it) => ({ ...emptyDraft(), ...it, id: it.id || newId() }));
+    await cloud.saveMany(user.uid, toAdd);
     dlgMenu.close();
-    toast(`${added} élément${added > 1 ? "s" : ""} importé${added > 1 ? "s" : ""}`);
+    toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} importé${toAdd.length > 1 ? "s" : ""}`);
   } catch (err) {
     toast("Ce fichier n'est pas une sauvegarde Ma Biblio.");
   }
 });
 
-// ---------- Démarrage ----------
+// ---------- Divers ----------
 
 $("#btn-add").addEventListener("click", () => openForm());
 $("#search").addEventListener("input", (e) => { query = e.target.value; render(); });
-
-render();

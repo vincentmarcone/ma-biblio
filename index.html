@@ -5,34 +5,84 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#14161c">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ma Biblio">
+  <meta name="description" content="Ma Biblio : garde la liste de tout ce que tu as lu et vu (livres, mangas, films, séries, animés) et partage-la avec tes amis.">
   <title>Ma Biblio</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
-  <header class="top">
-    <div class="top-row">
+
+  <!-- Chargement -->
+  <section id="screen-loading" class="center-screen">
+    <p class="logo">📚🎬</p>
+    <p class="muted">Chargement…</p>
+  </section>
+
+  <!-- Connexion -->
+  <section id="screen-auth" class="center-screen" hidden>
+    <div class="auth-card">
+      <p class="logo">📚🎬</p>
       <h1>Ma Biblio</h1>
-      <button class="icon-btn" id="btn-menu" aria-label="Sauvegarde">⋯</button>
+      <p class="muted">Tout ce que tu as lu et vu, au même endroit. Et partage-le avec tes amis.</p>
+
+      <button type="button" class="btn google" id="auth-google">
+        <span class="g">G</span> Continuer avec Google
+      </button>
+
+      <div class="sep"><span>ou avec ton e-mail</span></div>
+
+      <form id="auth-form" novalidate>
+        <label class="field" id="auth-name-field" hidden>
+          <span>Prénom ou pseudo</span>
+          <input id="auth-name" autocomplete="nickname" maxlength="40">
+        </label>
+        <label class="field">
+          <span>E-mail</span>
+          <input id="auth-email" type="email" autocomplete="email" inputmode="email">
+        </label>
+        <label class="field">
+          <span>Mot de passe</span>
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="6">
+        </label>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <button type="submit" class="btn" id="auth-submit">Se connecter</button>
+      </form>
+
+      <div class="auth-links">
+        <button type="button" class="link" id="auth-switch">Créer un compte</button>
+        <button type="button" class="link" id="auth-forgot">Mot de passe oublié ?</button>
+      </div>
     </div>
-    <input id="search" type="search" placeholder="Rechercher un titre, un auteur…" autocomplete="off">
-    <nav class="chips" id="type-filter" aria-label="Type"></nav>
-    <nav class="chips small" id="status-filter" aria-label="Statut"></nav>
-  </header>
+  </section>
 
-  <main>
-    <p class="summary" id="summary"></p>
-    <ul class="list" id="list"></ul>
-    <div class="empty" id="empty" hidden>
-      <p class="empty-big">📚🎬</p>
-      <p>Ta bibliothèque est vide.</p>
-      <p class="muted">Appuie sur <strong>+</strong> pour ajouter un livre, un manga, un film, une série ou un animé.</p>
-    </div>
-  </main>
+  <!-- Appli -->
+  <div id="screen-app" hidden>
+    <header class="top">
+      <div class="top-row">
+        <h1 id="app-title">Ma Biblio</h1>
+        <button class="icon-btn" id="btn-menu" aria-label="Mon compte, partage et amis">☰</button>
+      </div>
+      <div class="viewer-bar" id="viewer-bar" hidden></div>
+      <input id="search" type="search" placeholder="Rechercher un titre, un auteur…" autocomplete="off">
+      <nav class="chips" id="type-filter" aria-label="Type"></nav>
+      <nav class="chips small" id="status-filter" aria-label="Statut"></nav>
+    </header>
 
-  <button class="fab" id="btn-add" aria-label="Ajouter">+</button>
+    <main>
+      <p class="summary" id="summary"></p>
+      <ul class="list" id="list"></ul>
+      <div class="empty" id="empty" hidden>
+        <p class="logo">📚🎬</p>
+        <p id="empty-text">Ta bibliothèque est vide.</p>
+        <p class="muted" id="empty-hint">Appuie sur <strong>+</strong> pour ajouter un livre, un manga, un film, une série ou un animé.</p>
+      </div>
+    </main>
 
-  <!-- Formulaire d'ajout / modification -->
+    <button class="fab" id="btn-add" aria-label="Ajouter">+</button>
+  </div>
+
+  <!-- Fiche -->
   <dialog id="dlg-item" class="sheet">
     <form id="form-item" method="dialog">
       <div class="sheet-head">
@@ -91,7 +141,7 @@
         </label>
 
         <div class="field">
-          <span>Ma note</span>
+          <span>Note</span>
           <div class="stars" id="f-stars" role="radiogroup" aria-label="Note"></div>
         </div>
 
@@ -101,7 +151,7 @@
         </label>
 
         <label class="field">
-          <span>Mon avis</span>
+          <span>Avis</span>
           <textarea id="f-notes" rows="3" placeholder="Ce que j'en ai pensé…"></textarea>
         </label>
 
@@ -110,25 +160,65 @@
     </form>
   </dialog>
 
-  <!-- Sauvegarde -->
-  <dialog id="dlg-menu" class="sheet small-sheet">
+  <!-- Menu : compte, partage, amis, sauvegarde -->
+  <dialog id="dlg-menu" class="sheet">
     <div class="sheet-head">
       <span></span>
-      <h2>Sauvegarde</h2>
+      <h2>Mon compte</h2>
       <button type="button" class="link" id="btn-menu-close">Fermer</button>
     </div>
-    <div class="sheet-body">
-      <p class="muted">Tes données restent sur cet appareil, dans ce navigateur. Exporte-les de temps en temps pour ne rien perdre, ou pour les passer sur un autre appareil.</p>
-      <button type="button" class="btn" id="btn-export">⬇️ Exporter ma bibliothèque</button>
-      <label class="btn ghost">
-        ⬆️ Importer une sauvegarde
-        <input type="file" id="import-input" accept="application/json,.json" hidden>
-      </label>
+
+    <div class="sheet-body" id="menu-guest" hidden>
+      <p class="muted">Crée ton compte pour avoir ta propre bibliothèque et la partager.</p>
+      <button type="button" class="btn" id="btn-guest-login">Se connecter / créer un compte</button>
+    </div>
+
+    <div class="sheet-body" id="menu-account" hidden>
+      <div class="account">
+        <div>
+          <div class="account-name" id="menu-name"></div>
+          <div class="muted small" id="menu-email"></div>
+        </div>
+        <button type="button" class="link" id="btn-rename">Changer mon nom</button>
+      </div>
+      <div class="with-btn" id="rename-box" hidden>
+        <input id="rename-input" class="plain-input" maxlength="40" aria-label="Nouveau nom">
+      </div>
+
+      <section class="block">
+        <h3>🔗 Partager ma bibliothèque</h3>
+        <label class="switch-row">
+          <span>Mes amis peuvent voir ce que j'ai lu et vu</span>
+          <input type="checkbox" id="share-toggle" class="switch">
+        </label>
+        <div id="share-on" hidden>
+          <p class="muted small">Toute personne qui a ce lien voit ta bibliothèque, sans pouvoir la modifier :</p>
+          <p class="share-link" id="share-link"></p>
+          <button type="button" class="btn" id="btn-share">📤 Envoyer le lien à un ami</button>
+        </div>
+      </section>
+
+      <section class="block">
+        <h3>⭐ Mes amis</h3>
+        <div id="friends-list" class="friends"></div>
+      </section>
+
+      <section class="block">
+        <h3>💾 Sauvegarde</h3>
+        <p class="muted small">Ta bibliothèque est enregistrée en ligne. Tu peux aussi en garder une copie dans un fichier.</p>
+        <button type="button" class="btn ghost" id="btn-export">⬇️ Exporter ma bibliothèque</button>
+        <label class="btn ghost">
+          ⬆️ Importer une sauvegarde
+          <input type="file" id="import-input" accept="application/json,.json" hidden>
+        </label>
+      </section>
+
+      <button type="button" class="btn danger" id="btn-logout">Se déconnecter</button>
     </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

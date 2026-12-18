@@ -15,10 +15,19 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Filtres par type et par statut, recherche.
 - Export / import d'une sauvegarde (fichier JSON).
 
-Les données restent dans le navigateur de l'appareil (localStorage).
+## Comptes et partage
+
+- Connexion avec Google ou e-mail + mot de passe (Firebase Authentication, projet `ma-biblio-575fe`).
+- Chaque bibliothèque est enregistrée en ligne (Cloud Firestore, Europe) : `users/{uid}` et `users/{uid}/items/{id}`.
+- Menu ☰ → « Partager ma bibliothèque » : crée un lien `?biblio=<id>` lisible sans compte, en lecture seule.
+- Sur la bibliothèque d'un ami : « Ajouter à mes amis » pour la retrouver dans le menu.
+- Règles de sécurité : `firestore.rules` (à recopier dans la console Firebase si on les modifie).
+- La liste enregistrée sur le téléphone avant les comptes est reprise automatiquement à la première connexion.
 
 ## Fichiers
 
 - `index.html` : la page
 - `style.css` : l'apparence (pensée pour iPhone)
 - `app.js` : tout le fonctionnement
+- `cloud.js` : connexion et base de données (Firebase)
+- `firestore.rules` : qui a le droit de lire et d'écrire

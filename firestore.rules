@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isShared(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.shared == true;
+    }
+
+    // Profil : lisible par son propriétaire, ou par tous si la bibliothèque est partagée.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || resource.data.shared == true;
+      allow write: if isOwner(uid);
+
+      // Livres, films… : seul le propriétaire écrit ; lecture publique seulement si partagé.
+      match /items/{itemId} {
+        allow read: if isOwner(uid) || isShared(uid);
+        allow create, update: if isOwner(uid) && request.resource.data.size() < 60;
+        allow delete: if isOwner(uid);
+      }
+    }
+  }
+}
