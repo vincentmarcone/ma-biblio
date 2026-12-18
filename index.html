@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Ma Biblio">
   <meta name="description" content="Ma Biblio : garde la liste de tout ce que tu as lu et vu (livres, mangas, films, séries, animés) et partage-la avec tes amis.">
   <title>Ma Biblio</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -196,7 +196,7 @@
           <input type="checkbox" id="share-toggle" class="switch">
         </label>
         <div id="share-on" hidden>
-          <p class="muted small">Toute personne qui a ce lien voit ta bibliothèque, sans pouvoir la modifier :</p>
+          <p class="muted small">Toute personne qui a ce lien voit ta bibliothèque (notes et avis compris), sans pouvoir la modifier. Ta liste d'amis reste privée.</p>
           <p class="share-link" id="share-link"></p>
           <button type="button" class="btn" id="btn-share">📤 Envoyer le lien à un ami</button>
         </div>
@@ -218,11 +218,13 @@
       </section>
 
       <button type="button" class="btn danger" id="btn-logout">Se déconnecter</button>
+      <button type="button" class="btn danger" id="btn-delete-account">Supprimer mon compte</button>
+      <p class="muted small">Efface ton compte, ta bibliothèque et ta liste d'amis. C'est définitif.</p>
     </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>

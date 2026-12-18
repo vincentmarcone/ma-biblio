@@ -7,12 +7,12 @@ import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
   sendPasswordResetEmail, updateProfile, signOut, setPersistence, browserLocalPersistence,
-  connectAuthEmulator,
+  connectAuthEmulator, deleteUser,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, deleteDoc, collection, getDocs, onSnapshot, writeBatch,
-  connectFirestoreEmulator,
+  connectFirestoreEmulator, deleteField,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -100,8 +100,16 @@ export async function getItems(uid) {
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
 }
 
+const ITEM_KEYS = ["type", "title", "creator", "year", "status", "progress", "rating", "date", "notes", "cover", "createdAt", "updatedAt"];
+function cleanItem(item) {
+  const out = {};
+  for (const k of ITEM_KEYS) if (item[k] !== undefined) out[k] = item[k];
+  return out;
+}
+
 export function saveItem(uid, item) {
-  const { id, ...data } = item;
+  const { id } = item;
+  const data = cleanItem(item);
   return setDoc(doc(db, "users", uid, "items", id), data);
 }
 
@@ -113,9 +121,43 @@ export async function saveMany(uid, list) {
   for (let i = 0; i < list.length; i += 400) {
     const batch = writeBatch(db);
     for (const item of list.slice(i, i + 400)) {
-      const { id, ...data } = item;
-      batch.set(doc(db, "users", uid, "items", id), data);
+      batch.set(doc(db, "users", uid, "items", item.id), cleanItem(item));
     }
     await batch.commit();
   }
+}
+
+// ---------- Amis (privé : seul le propriétaire peut lire sa liste) ----------
+
+export async function getFriends(uid) {
+  const snap = await getDoc(doc(db, "users", uid, "private", "friends"));
+  return snap.exists() ? snap.data().list || [] : [];
+}
+
+export function saveFriends(uid, list) {
+  return setDoc(doc(db, "users", uid, "private", "friends"), { list });
+}
+
+// Ancienne version : la liste d'amis était dans le profil public.
+export async function moveLegacyFriends(uid, legacy) {
+  const current = await getFriends(uid);
+  const merged = [...current];
+  for (const f of legacy || []) if (f && f.uid && !merged.some((m) => m.uid === f.uid)) merged.push(f);
+  await saveFriends(uid, merged);
+  await setDoc(doc(db, "users", uid), { friends: deleteField() }, { merge: true });
+  return merged;
+}
+
+// ---------- Suppression du compte ----------
+
+export async function deleteAccount(uid) {
+  const items = await getDocs(collection(db, "users", uid, "items"));
+  for (let i = 0; i < items.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const d of items.docs.slice(i, i + 400)) batch.delete(d.ref);
+    await batch.commit();
+  }
+  await deleteDoc(doc(db, "users", uid, "private", "friends"));
+  await deleteDoc(doc(db, "users", uid));
+  await deleteUser(auth.currentUser);
 }

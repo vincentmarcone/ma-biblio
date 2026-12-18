@@ -2,7 +2,7 @@
 // Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
 // et peut être partagée en lecture seule avec ses amis via un lien.
 
-import * as cloud from "./cloud.js?v=5";
+import * as cloud from "./cloud.js?v=6";
 
 // ---------- Réglages ----------
 
@@ -109,6 +109,12 @@ function authError(e) {
   return code in map ? map[code] : "Une erreur est survenue. Réessaie.";
 }
 
+// Images autorisées : photos prises dans l'appli et couvertures des sites de recherche.
+const SAFE_IMG = /^(data:image\/(jpeg|png|webp);base64,|https:\/\/(covers\.openlibrary\.org|books\.google\.com|books\.googleusercontent\.com|s4\.anilist\.co|static\.tvmaze\.com|upload\.wikimedia\.org)\/)/;
+function safeImg(url) {
+  return typeof url === "string" && SAFE_IMG.test(url) ? url : "";
+}
+
 // ---------- Écrans ----------
 
 function showScreen(name) {
@@ -198,7 +204,7 @@ cloud.watchUser(async (u) => {
   if (u) {
     await ensureProfile();
     unsubProfile = cloud.watchProfile(u.uid, (p) => {
-      if (p) profile = p;
+      if (p) profile = { ...p, friends: (profile && profile.friends) || [] };
       renderMenu();
       renderViewerBar();
     });
@@ -221,11 +227,16 @@ async function ensureProfile() {
   try {
     const p = await cloud.getProfile(user.uid);
     if (p) {
-      profile = p;
+      let friends = [];
+      try {
+        friends = p.friends ? await cloud.moveLegacyFriends(user.uid, p.friends) : await cloud.getFriends(user.uid);
+      } catch (e) { /* liste d'amis indisponible pour l'instant */ }
+      const { friends: _old, ...rest } = p;
+      profile = { ...rest, friends };
       return;
     }
     profile = { name: pendingName || user.displayName || (user.email || "").split("@")[0], shared: false, friends: [] };
-    await cloud.saveProfile(user.uid, profile);
+    await cloud.saveProfile(user.uid, { name: profile.name, shared: false });
   } catch (e) {
     profile = profile || { name: user.displayName || "", shared: false, friends: [] };
   }
@@ -322,7 +333,7 @@ async function addFriend() {
   const friends = ((profile && profile.friends) || []).filter((f) => f.uid !== viewing.uid);
   friends.push({ uid: viewing.uid, name: viewing.name });
   try {
-    await cloud.saveProfile(user.uid, { friends });
+    await cloud.saveFriends(user.uid, friends);
     profile = { ...profile, friends };
     toast(`${viewing.name} ajouté à tes amis ⭐`);
     renderViewerBar();
@@ -400,8 +411,8 @@ function render() {
   for (const it of shown) {
     const t = TYPES[it.type] || TYPES.livre;
     const thumb = el("div", { class: "thumb" });
-    if (it.cover) {
-      const img = el("img", { src: it.cover, alt: "", loading: "lazy" });
+    if (safeImg(it.cover)) {
+      const img = el("img", { src: safeImg(it.cover), alt: "", loading: "lazy" });
       img.onerror = () => thumb.replaceChildren(t.emoji);
       thumb.append(img);
     } else {
@@ -518,8 +529,8 @@ function renderStars() {
 function renderCover() {
   const box = $("#cover-preview");
   box.replaceChildren();
-  if (draft.cover) {
-    const img = el("img", { src: draft.cover, alt: "Couverture" });
+  if (safeImg(draft.cover)) {
+    const img = el("img", { src: safeImg(draft.cover), alt: "Couverture" });
     img.onerror = () => box.replaceChildren(el("span", {}, "Image introuvable"));
     box.append(img);
   } else {
@@ -551,6 +562,7 @@ $("#form-item").addEventListener("submit", async (e) => {
   const existing = editingId ? items.find((i) => i.id === editingId) : null;
   const item = {
     ...draft,
+    cover: safeImg(draft.cover),
     id: editingId || newId(),
     createdAt: (existing && existing.createdAt) || now,
     updatedAt: now,
@@ -1068,7 +1080,7 @@ function renderMenu() {
 async function removeFriend(uid) {
   const friends = ((profile && profile.friends) || []).filter((f) => f.uid !== uid);
   try {
-    await cloud.saveProfile(user.uid, { friends });
+    await cloud.saveFriends(user.uid, friends);
     profile = { ...profile, friends };
     renderMenu();
     renderViewerBar();
@@ -1139,6 +1151,39 @@ $("#btn-logout").addEventListener("click", async () => {
   viewing = null;
   items = [];
   await cloud.logout();
+});
+
+let deleteAccountArmed = false;
+$("#btn-delete-account").addEventListener("click", async (e) => {
+  if (!user) return;
+  const btn = e.currentTarget;
+  if (!deleteAccountArmed) {
+    deleteAccountArmed = true;
+    btn.textContent = "Appuie encore : tout sera effacé définitivement";
+    setTimeout(() => { deleteAccountArmed = false; btn.textContent = "Supprimer mon compte"; }, 6000);
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = "Suppression…";
+  try {
+    if (unsubItems) { unsubItems(); unsubItems = null; }
+    if (unsubProfile) { unsubProfile(); unsubProfile = null; }
+    await cloud.deleteAccount(user.uid);
+    dlgMenu.close();
+    items = [];
+    toast("Compte et bibliothèque supprimés.");
+  } catch (err) {
+    if (err && err.code === "auth/requires-recent-login") {
+      toast("Tes données sont effacées. Pour finir, reconnecte-toi puis supprime à nouveau ton compte.");
+      await cloud.logout();
+    } else {
+      toast("Suppression impossible pour l'instant. Réessaie.");
+    }
+  } finally {
+    btn.disabled = false;
+    deleteAccountArmed = false;
+    btn.textContent = "Supprimer mon compte";
+  }
 });
 
 $("#btn-guest-login").addEventListener("click", () => {

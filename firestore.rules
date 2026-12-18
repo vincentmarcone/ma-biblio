@@ -10,15 +10,41 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(uid)).data.shared == true;
     }
 
-    // Profil : lisible par son propriétaire, ou par tous si la bibliothèque est partagée.
+    function shortText(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // Couverture : vide, photo prise dans l'appli (≤ 300 Ko) ou image d'un site de recherche connu.
+    function safeCover(c) {
+      return c == '' || (c is string && c.size() < 300000 && c.matches('^(data:image/(jpeg|png|webp);base64,|https://(covers[.]openlibrary[.]org|books[.]google[.]com|books[.]googleusercontent[.]com|s4[.]anilist[.]co|static[.]tvmaze[.]com|upload[.]wikimedia[.]org)/).*'));
+    }
+
+    function validItem(d) {
+      return d.keys().hasOnly(['type', 'title', 'creator', 'year', 'status', 'progress', 'rating', 'date', 'notes', 'cover', 'createdAt', 'updatedAt'])
+        && shortText(d.title, 300) && d.title.size() > 0
+        && (!('creator' in d) || shortText(d.creator, 200))
+        && (!('notes' in d) || shortText(d.notes, 5000))
+        && (!('progress' in d) || shortText(d.progress, 100))
+        && (!('cover' in d) || safeCover(d.cover));
+    }
+
+    // Profil public : seulement le nom et l'interrupteur de partage.
     match /users/{uid} {
       allow read: if isOwner(uid) || resource.data.shared == true;
-      allow write: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'shared', 'updatedAt', 'friends'])
+        && (!('name' in request.resource.data) || shortText(request.resource.data.name, 60));
+      allow delete: if isOwner(uid);
 
-      // Livres, films… : seul le propriétaire écrit ; lecture publique seulement si partagé.
+      // Liste d'amis : privée.
+      match /private/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      // Livres, films… : seul le propriétaire écrit ; lecture par d'autres seulement si partagé.
       match /items/{itemId} {
         allow read: if isOwner(uid) || isShared(uid);
-        allow create, update: if isOwner(uid) && request.resource.data.size() < 60;
+        allow create, update: if isOwner(uid) && validItem(request.resource.data);
         allow delete: if isOwner(uid);
       }
     }
