@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Ma Biblio">
   <meta name="description" content="Ma Biblio : garde la liste de tout ce que tu as lu et vu (livres, mangas, films, séries, animés) et partage-la avec tes amis.">
   <title>Ma Biblio</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -97,8 +97,12 @@
         <div class="cover-row">
           <div class="cover-preview" id="cover-preview"><span>Pas d'image</span></div>
           <div class="cover-actions">
-            <label class="btn">
-              📷 Prendre en photo
+            <label class="btn" id="barcode-btn">
+              🔢 Scanner le code-barres
+              <input type="file" id="barcode-input" accept="image/*" capture="environment" hidden>
+            </label>
+            <label class="btn ghost">
+              📷 Photo de la couverture
               <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
             </label>
             <label class="btn ghost">
@@ -219,6 +223,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

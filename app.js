@@ -2,7 +2,7 @@
 // Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
 // et peut être partagée en lecture seule avec ses amis via un lien.
 
-import * as cloud from "./cloud.js?v=4";
+import * as cloud from "./cloud.js?v=5";
 
 // ---------- Réglages ----------
 
@@ -487,6 +487,8 @@ function renderTypeSeg() {
   }
   const t = TYPES[draft.type];
   $("#lbl-creator").textContent = t.creator;
+  // Le code-barres sert aux livres et aux mangas (numéro ISBN).
+  $("#barcode-btn").hidden = !(draft.type === "livre" || draft.type === "manga");
   $("#f-progress").placeholder = t.progress || "Ex. Vu 2 fois";
 }
 
@@ -603,7 +605,9 @@ function compressImage(file, maxSide = 480, quality = 0.75) {
   });
 }
 
-async function handlePhoto(file) {
+// Photo de la couverture : elle sert d'image, puis on lit le texte écrit dessus
+// et on lance la recherche en ligne pour proposer les bons résultats.
+async function handlePhoto(file, { identify = true } = {}) {
   if (!file) return;
   try {
     draft.cover = await compressImage(file);
@@ -613,68 +617,242 @@ async function handlePhoto(file) {
     return;
   }
   readForm();
-  if (!draft.title) readTitleFromPhoto(file);
+  if (identify && !draft.title) identifyFromCover(file);
 }
 
-for (const id of ["#photo-input", "#gallery-input"]) {
-  $(id).addEventListener("change", (e) => {
-    handlePhoto(e.target.files[0]);
-    e.target.value = "";
+$("#photo-input").addEventListener("change", (e) => {
+  handlePhoto(e.target.files[0]);
+  e.target.value = "";
+});
+$("#gallery-input").addEventListener("change", (e) => {
+  handlePhoto(e.target.files[0]);
+  e.target.value = "";
+});
+$("#barcode-input").addEventListener("change", (e) => {
+  scanBarcode(e.target.files[0]);
+  e.target.value = "";
+});
+
+function setStatus(text) {
+  const status = $("#ocr-status");
+  status.hidden = !text;
+  status.textContent = text || "";
+}
+
+function loadScript(src, globalName) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = () => (window[globalName] ? resolve(window[globalName]) : reject(new Error(globalName)));
+    s.onerror = () => reject(new Error(globalName));
+    document.head.append(s);
   });
 }
 
-let tesseractLoading = null;
-function loadTesseract() {
-  if (window.Tesseract) return Promise.resolve(window.Tesseract);
-  if (!tesseractLoading) {
-    tesseractLoading = new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-      s.onload = () => resolve(window.Tesseract);
-      s.onerror = () => { tesseractLoading = null; reject(new Error("ocr")); };
-      document.head.append(s);
-    });
-  }
-  return tesseractLoading;
+// Image agrandie, en niveaux de gris et contrastée : l'OCR lit beaucoup mieux.
+function prepareForOcr(file, maxSide = 1600) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext("2d");
+      ctx.filter = "grayscale(1) contrast(1.6)";
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/png"));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("image")); };
+    img.src = url;
+  });
 }
 
-async function readTitleFromPhoto(file) {
-  const status = $("#ocr-status");
-  status.hidden = false;
-  status.textContent = "🔤 Lecture du titre sur la photo…";
-  try {
-    const Tesseract = await loadTesseract();
-    const big = await compressImage(file, 1400, 0.9);
-    const { data } = await Tesseract.recognize(big, "fra+eng");
-    const title = pickTitle(data);
-    if (!dlg.open) return;
-    if (title && !$("#f-title").value.trim()) {
-      $("#f-title").value = title;
-      status.textContent = "✓ Titre lu sur la photo. Corrige-le si besoin, puis appuie sur 🔎 Chercher.";
-    } else if (!title) {
-      status.textContent = "Je n'ai pas réussi à lire le titre. Tape-le, la photo reste en couverture.";
-    } else {
-      status.hidden = true;
-    }
-  } catch (e) {
-    status.textContent = "Lecture du titre indisponible. Tape-le, la photo reste en couverture.";
-  }
-}
-
-function pickTitle(data) {
-  const lines = (data && data.lines) || [];
-  let best = null;
-  for (const line of lines) {
+// Garde les lignes écrites le plus gros (titre, auteur), dans l'ordre de taille.
+function ocrCandidates(data) {
+  const lines = [];
+  for (const line of (data && data.lines) || []) {
     const text = (line.text || "").replace(/[^\p{L}\p{N}'’:!?&\- ]/gu, " ").replace(/\s+/g, " ").trim();
-    if (text.length < 2 || line.confidence < 55) continue;
     const letters = (text.match(/\p{L}/gu) || []).length;
-    if (letters < 2) continue;
+    if (letters < 3 || line.confidence < 45) continue;
     const h = line.bbox ? line.bbox.y1 - line.bbox.y0 : 0;
-    if (!best || h > best.h) best = { text, h };
+    lines.push({ text, h });
   }
-  if (!best) return "";
-  const t = best.text.toLowerCase();
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  lines.sort((a, b) => b.h - a.h);
+  return lines.slice(0, 3).map((l) => l.text);
+}
+
+async function identifyFromCover(file) {
+  setStatus("🔤 Je lis la couverture…");
+  let candidates = [];
+  try {
+    const Tesseract = await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js", "Tesseract");
+    const { data } = await Tesseract.recognize(await prepareForOcr(file), "fra+eng");
+    candidates = ocrCandidates(data);
+  } catch (e) { /* lecture impossible */ }
+  if (!dlg.open) return;
+  if (!candidates.length) {
+    setStatus("Je n'ai pas réussi à lire la couverture. Tape le titre puis 🔎 Chercher. Pour un livre ou un manga, le code-barres marche mieux.");
+    return;
+  }
+  // On cherche d'abord avec les deux plus grosses lignes, puis avec la plus grosse seule.
+  const tries = [...new Set([candidates.slice(0, 2).join(" "), candidates[0], candidates[1]].filter(Boolean))];
+  for (const q of tries) {
+    const found = await runLookup(q, "D'après la photo, c'est peut-être l'un de ceux-là : touche le bon.");
+    if (!dlg.open) return;
+    if (found) {
+      setStatus("");
+      return;
+    }
+  }
+  setStatus(`J'ai lu « ${candidates[0]} » mais je ne trouve rien en ligne. Corrige le titre puis 🔎 Chercher.`);
+  if (!$("#f-title").value.trim()) $("#f-title").value = candidates[0];
+}
+
+// ---------- Code-barres (ISBN) ----------
+
+async function scanBarcode(file) {
+  if (!file) return;
+  setStatus("🔢 Je lis le code-barres…");
+  let code = "";
+  try {
+    const ZX = await loadScript("https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js", "ZXingWASM");
+    const results = await ZX.readBarcodes(file, { formats: ["EAN-13", "EAN-8", "UPC-A", "UPC-E"], tryHarder: true, maxNumberOfSymbols: 1 });
+    code = (results[0] && results[0].text) || "";
+  } catch (e) { /* lecture impossible */ }
+  if (!dlg.open) return;
+  if (!code) {
+    setStatus("Code-barres illisible. Prends-le bien à plat, de près, avec de la lumière, puis réessaie.");
+    return;
+  }
+  setStatus(`🔎 Code ${code} trouvé, je cherche le livre…`);
+  let book = null;
+  try {
+    book = await lookupIsbn(code);
+  } catch (e) { /* pas de réseau */ }
+  if (!dlg.open) return;
+  if (!book) {
+    setStatus(`Code ${code} lu, mais ce livre est introuvable en ligne. Remplis la fiche à la main.`);
+    return;
+  }
+  readForm();
+  draft.title = book.title;
+  draft.creator = book.creator || draft.creator;
+  draft.year = book.year || draft.year;
+  if (book.volume && !draft.progress) draft.progress = `Tome ${book.volume}`;
+  if (book.cover) draft.cover = book.cover;
+  $("#f-title").value = draft.title;
+  $("#f-creator").value = draft.creator;
+  $("#f-year").value = draft.year;
+  $("#f-progress").value = draft.progress;
+  renderCover();
+  setStatus("");
+  $("#lookup-results").hidden = true;
+  toast("Fiche remplie avec le code-barres ✓");
+}
+
+function httpsUrl(u) {
+  return (u || "").replace(/^http:\/\//, "https://");
+}
+
+// Sépare « One Piece - Tome 108 » en titre « One Piece » et tome 108.
+function splitVolume(title) {
+  const m = title.match(/^(.*?)[\s,.:–-]*(?:tome|t\.?|vol\.?|volume|n°)\s*0*(\d{1,3})\b(.*)$/i);
+  if (!m || !m[1].trim()) return { title: title.trim(), volume: "" };
+  return { title: m[1].trim(), volume: m[2] };
+}
+
+// « Oda, Eiichirō (1975-....). Auteur du texte » -> « Eiichirō Oda »
+function bnfName(raw) {
+  const s = (raw || "").replace(/\(.*?\)/g, "").replace(/\..*$/, "").trim();
+  const [last, first] = s.split(",").map((x) => x.trim());
+  return first ? `${first} ${last}` : last || "";
+}
+
+// Bibliothèque nationale de France : la référence pour les livres et mangas parus en France.
+async function lookupBnf(isbn) {
+  const q = encodeURIComponent(`bib.isbn adj "${isbn}"`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch(`https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${q}&recordSchema=dublincore&maximumRecords=1`, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const xml = new DOMParser().parseFromString(await res.text(), "application/xml");
+    const get = (tag) => { const e = xml.getElementsByTagNameNS("*", tag)[0]; return e ? e.textContent.trim() : ""; };
+    let raw = get("title");
+    if (!raw) return null;
+    raw = raw.split(" / ")[0].split(" ; ")[0].replace(/\s*\(.*?\)\s*/g, " ").trim();
+    // « One Piece. 56 » ou « Naruto. Tome 12 » -> série + tome
+    let title = raw, volume = "";
+    const m = raw.match(/^(.*?)\.\s*(?:tome\s*|t\.\s*|vol\.\s*)?0*(\d{1,3})(?:\b.*)?$/i);
+    if (m && m[1]) { title = m[1].trim(); volume = m[2]; }
+    else ({ title, volume } = splitVolume(raw));
+    const creator = bnfName(get("creator"));
+    // Retire le nom de l'auteur collé au titre (« Dune Frank Herbert »).
+    if (creator) title = title.replace(new RegExp(`\\s+${creator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "").trim();
+    return { title: title.charAt(0).toUpperCase() + title.slice(1), volume, creator, year: (get("date").match(/\d{4}/) || [""])[0], cover: "" };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookupOpenLibrary(isbn) {
+  try {
+    const d = await getJSON(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+    const b = d[`ISBN:${isbn}`];
+    if (!b || !b.title) return null;
+    const { title, volume } = splitVolume(b.title);
+    return {
+      title,
+      volume,
+      creator: ((b.authors || [])[0] || {}).name || "",
+      year: ((b.publish_date || "").match(/\d{4}/) || [""])[0],
+      cover: (b.cover && (b.cover.medium || b.cover.large)) || "",
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function lookupGoogleBooks(isbn) {
+  try {
+    const d = await getJSON(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+    const v = d.items && d.items[0] && d.items[0].volumeInfo;
+    if (!v || !v.title) return null;
+    const full = v.subtitle && /tome|vol|t\.\s*\d/i.test(v.subtitle) ? `${v.title} - ${v.subtitle}` : v.title;
+    const { title, volume } = splitVolume(full);
+    const img = v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail);
+    return { title, volume, creator: (v.authors || [])[0] || "", year: (v.publishedDate || "").slice(0, 4), cover: img ? httpsUrl(img).replace("&edge=curl", "") : "" };
+  } catch (e) {
+    return null;
+  }
+}
+
+// Couverture : Open Library par ISBN, sinon la série sur AniList (mangas), sinon par titre.
+async function findCover(isbn, book) {
+  const byIsbn = `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`;
+  const ok = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth > 10); i.onerror = () => res(false); i.src = byIsbn; });
+  if (ok) return byIsbn.replace("?default=false", "");
+  try {
+    const list = await LOOKUPS[draft.type === "manga" ? "manga" : "livre"](book.title);
+    const hit = list.find((r) => r.cover);
+    if (hit) return hit.cover;
+  } catch (e) { /* pas de couverture */ }
+  return "";
+}
+
+async function lookupIsbn(isbn) {
+  const [bnf, ol, gb] = await Promise.all([lookupBnf(isbn), lookupOpenLibrary(isbn), lookupGoogleBooks(isbn)]);
+  const book = bnf || gb || ol;
+  if (!book) return null;
+  book.cover = (gb && gb.cover) || (ol && ol.cover) || "";
+  if (!book.cover) book.cover = await findCover(isbn, book);
+  return book;
 }
 
 // ---------- Recherche en ligne ----------
@@ -693,6 +871,22 @@ async function getJSON(url) {
 
 const LOOKUPS = {
   async livre(q) {
+    const out = [];
+    try {
+      const d = await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&printType=books`);
+      for (const it of d.items || []) {
+        const v = it.volumeInfo || {};
+        if (!v.title) continue;
+        const img = v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail);
+        out.push({
+          title: v.title,
+          creator: (v.authors || [])[0] || "",
+          year: (v.publishedDate || "").slice(0, 4),
+          cover: img ? httpsUrl(img).replace("&edge=curl", "") : "",
+        });
+      }
+    } catch (e) { /* Open Library prend le relais */ }
+    if (out.length) return out;
     const d = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8&fields=title,author_name,first_publish_year,cover_i`);
     return (d.docs || []).map((b) => ({
       title: b.title,
@@ -772,15 +966,9 @@ async function anilist(q, type) {
   }
 }
 
-$("#btn-lookup").addEventListener("click", async () => {
-  readForm();
-  const q = draft.title;
+// Lance la recherche et affiche les résultats ; renvoie true si quelque chose a été trouvé.
+async function runLookup(q, intro = "Touche le bon résultat pour remplir la fiche :") {
   const box = $("#lookup-results");
-  if (!q) {
-    toast("Tape d'abord un titre.");
-    $("#f-title").focus();
-    return;
-  }
   box.hidden = false;
   box.replaceChildren(el("p", {}, "Recherche…"));
   const btn = $("#btn-lookup");
@@ -790,9 +978,9 @@ $("#btn-lookup").addEventListener("click", async () => {
     box.replaceChildren();
     if (!results.length) {
       box.append(el("p", {}, "Rien trouvé. Vérifie le titre ou remplis la fiche à la main."));
-      return;
+      return false;
     }
-    box.append(el("p", {}, "Touche le bon résultat pour remplir la fiche :"));
+    box.append(el("p", {}, intro));
     for (const r of results) {
       const pic = r.cover ? el("img", { src: r.cover, alt: "", loading: "lazy" }) : el("div", { class: "noimg" });
       box.append(
@@ -805,11 +993,23 @@ $("#btn-lookup").addEventListener("click", async () => {
         ),
       );
     }
+    return true;
   } catch (e) {
     box.replaceChildren(el("p", {}, "La recherche en ligne ne répond pas. Remplis la fiche à la main."));
+    return false;
   } finally {
     btn.disabled = false;
   }
+}
+
+$("#btn-lookup").addEventListener("click", () => {
+  readForm();
+  if (!draft.title) {
+    toast("Tape d'abord un titre.");
+    $("#f-title").focus();
+    return;
+  }
+  runLookup(draft.title);
 });
 
 function applyResult(r) {
@@ -817,7 +1017,7 @@ function applyResult(r) {
   draft.title = r.title;
   if (r.creator) draft.creator = r.creator;
   if (r.year) draft.year = r.year;
-  if (r.cover && !(draft.cover && draft.cover.startsWith("data:"))) draft.cover = r.cover;
+  if (r.cover) draft.cover = r.cover; // la couverture officielle est plus nette que la photo
   $("#f-title").value = draft.title;
   $("#f-creator").value = draft.creator;
   $("#f-year").value = draft.year;
