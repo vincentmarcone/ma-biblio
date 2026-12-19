@@ -447,7 +447,7 @@ function render() {
   $("#empty-text").textContent = viewing
     ? `La bibliothèque de ${viewing.name} est encore vide.`
     : "Ta bibliothèque est vide.";
-  $("#empty-hint").hidden = !!viewing;
+  $("#empty-hint").hidden = !!viewing || !user;
 
   const done = shown.filter((i) => i.status === "termine").length;
   $("#summary").textContent = items.length
@@ -1695,7 +1695,9 @@ $("#share-toggle").addEventListener("change", async (e) => {
   }
 });
 
-$("#btn-share").addEventListener("click", async () => {
+$("#btn-share").addEventListener("click", envoyerMonLien);
+
+async function envoyerMonLien() {
   const url = shareLink();
   const text = `Viens voir ce que j'ai lu et vu sur Ma Biblio 📚🎬`;
   if (navigator.share) {
@@ -1712,7 +1714,7 @@ $("#btn-share").addEventListener("click", async () => {
   } catch (e) {
     toast("Copie impossible : sélectionne le lien à la main.");
   }
-});
+}
 
 $("#btn-rename").addEventListener("click", async () => {
   const field = $("#rename-input");
@@ -1938,6 +1940,7 @@ $("#btn-import-ok").addEventListener("click", async () => {
     if (importDepuisListe) { importDepuisListe = false; $("#paste-text").value = ""; }
     toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} ajouté${toAdd.length > 1 ? "s" : ""} ✓`);
     if (toAdd.some((i) => !i.cover)) setTimeout(() => completerImages(false), 2500);
+    if (profile && !profile.shared) setTimeout(() => $("#dlg-share-ask").showModal(), 1200);
   } catch (e) {
     toast("Ajout impossible pour l'instant. Réessaie.");
   } finally {
@@ -2074,12 +2077,14 @@ function remplirSelectsListe() {
   st.replaceChildren(...Object.entries(labels).map(([k, l]) => el("option", { value: k, selected: k === prevSt }, l)));
 }
 
-$("#btn-paste-list").addEventListener("click", () => {
+function ouvrirCollerListe() {
   if (!user) return;
-  dlgMenu.close();
+  if (dlgMenu.open) dlgMenu.close();
   remplirSelectsListe();
   dlgPaste.showModal();
-});
+}
+$("#btn-paste-list").addEventListener("click", ouvrirCollerListe);
+$("#btn-empty-paste").addEventListener("click", ouvrirCollerListe);
 $("#btn-paste-cancel").addEventListener("click", () => dlgPaste.close());
 $("#btn-paste-next").addEventListener("click", () => {
   const list = analyserListe($("#paste-text").value, $("#paste-type").value, $("#paste-status").value);
@@ -2094,3 +2099,22 @@ $("#btn-paste-next").addEventListener("click", () => {
   showImportPreview();
 });
 $("#btn-paste-next-bas").addEventListener("click", () => $("#btn-paste-next").click());
+
+// ---------- Proposer le partage après un ajout groupé ----------
+
+const dlgShareAsk = $("#dlg-share-ask");
+$("#btn-share-ask-later").addEventListener("click", () => dlgShareAsk.close());
+$("#btn-share-ask-no").addEventListener("click", () => dlgShareAsk.close());
+$("#btn-share-ask-yes").addEventListener("click", () => {
+  if (!user) return;
+  // Pas d'attente du serveur ici : sur iPhone, la fenêtre de partage doit s'ouvrir tout de suite après le toucher.
+  profile = { ...profile, shared: true };
+  cloud.saveProfile(user.uid, { shared: true, name: myName() }).catch(() => {
+    profile = { ...profile, shared: false };
+    renderMenu();
+    toast("Impossible d'activer le partage pour l'instant. Réessaie depuis le menu ☰.");
+  });
+  renderMenu();
+  dlgShareAsk.close();
+  envoyerMonLien();
+});

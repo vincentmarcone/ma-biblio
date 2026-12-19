@@ -82,7 +82,11 @@
       <div class="empty" id="empty" hidden>
         <p class="logo">📚🎬</p>
         <p id="empty-text">Ta bibliothèque est vide.</p>
-        <p class="muted" id="empty-hint">Appuie sur <strong>+</strong> pour ajouter un livre, un manga, un film, une série ou un animé.</p>
+        <div id="empty-hint">
+          <p class="muted">Appuie sur <strong>+</strong> pour ajouter un livre, un manga, un film, une série ou un animé.</p>
+          <p class="muted">Tu as déjà une liste de ce que tu as lu ou vu ? Ajoute tout d'un coup :</p>
+          <button type="button" class="btn" id="btn-empty-paste">📋 Coller une liste de titres</button>
+        </div>
       </div>
     </main>
 
@@ -328,8 +332,23 @@
     </div>
   </dialog>
 
+  <!-- Proposé après un ajout groupé : partager sa bibliothèque -->
+  <dialog id="dlg-share-ask" class="sheet">
+    <div class="sheet-head">
+      <span></span>
+      <h2>Partager avec tes amis ?</h2>
+      <button type="button" class="link" id="btn-share-ask-later">Plus tard</button>
+    </div>
+    <div class="sheet-body">
+      <p>Ta bibliothèque est prête 🎉 Pour que tes amis voient ce que tu as lu et vu, partage-la et envoie-leur ton lien.</p>
+      <p class="muted small">Ils pourront la regarder sans pouvoir la modifier. Tu peux arrêter le partage quand tu veux dans le menu ☰.</p>
+      <button type="button" class="btn" id="btn-share-ask-yes">🔗 Oui, partager et envoyer mon lien</button>
+      <button type="button" class="btn ghost" id="btn-share-ask-no">Pas maintenant</button>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=16"></script>
 </body>
 </html>

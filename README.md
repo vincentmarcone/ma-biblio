@@ -17,7 +17,7 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Statut : lu/vu, en cours, à lire/à voir, en attente d'une suite, abandonné.
 - Progression (tome, épisode…), note sur 5, date, avis.
 - Filtres par type et par statut, recherche.
-- 📋 Coller une liste (menu ☰) : un titre par ligne, avec type / statut / tome en option (« One Piece – manga – tome 45 »), rubriques « Mangas : », vérification avant ajout, doublons ignorés. Aucune autre appli nécessaire.
+- 📋 Coller une liste (menu ☰) : un titre par ligne, avec type / statut / tome en option (« One Piece – manga – tome 45 »), rubriques « Mangas : », vérification avant ajout, doublons ignorés. Aucune autre appli nécessaire. Le bouton est aussi sur l'accueil tant que la bibliothèque est vide ; après l'ajout, l'appli propose de partager sa bibliothèque si ce n'est pas déjà fait.
 - Export / import d'une sauvegarde (fichier JSON).
 - Entre amis : bouton « Je l'ajoute aussi », réactions (emoji + petit mot), fil 👥 « Quoi de neuf chez mes amis » et réactions reçues, filtre « En commun ».
 - Installable comme une appli (iPhone, Android, ordinateur) : icône et manifeste.

@@ -345,3 +345,5 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 /* Coller une liste */
 .paste-example { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--card); font-size: 0.9rem; line-height: 1.5; }
 #paste-text { resize: vertical; min-height: 180px; }
+#empty-hint { display: grid; gap: 4px; justify-items: center; }
+#empty-hint .btn { margin-top: 8px; }
