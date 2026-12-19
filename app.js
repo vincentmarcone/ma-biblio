@@ -1882,13 +1882,20 @@ function checkImportLink() {
     return;
   }
   if (!pendingImport.length) return;
+  showImportPreview();
+}
+
+// Affiche la liste à ajouter (lien d'ajout ou liste collée) et attend la confirmation.
+function showImportPreview() {
   if (viewing) openMine();
   const have = new Map(myItems.map((i) => [itemKey(i), i]));
+  const seen = new Set();
   const box = $("#import-list");
   box.replaceChildren();
   let fresh = 0;
   for (const it of pendingImport) {
-    const dup = have.has(itemKey(it));
+    const dup = have.has(itemKey(it)) || seen.has(itemKey(it));
+    seen.add(itemKey(it));
     if (!dup) fresh++;
     it._dup = dup;
     box.append(el("div", { class: "feed-item" + (dup ? " dim" : "") },
@@ -1896,6 +1903,7 @@ function checkImportLink() {
       el("div", { class: "feed-text" },
         el("strong", {}, it.title),
         el("span", { class: "when" }, [TYPES[it.type].label, it.creator, it.year, statusLabel(it.status, it.type), it.rating ? stars(it.rating) : ""].filter(Boolean).join(" · ")),
+        it.progress ? el("span", { class: "when" }, it.progress) : null,
         dup ? el("span", { class: "when" }, "Déjà dans ta bibliothèque, ignoré") : null,
       ),
     ));
@@ -1909,7 +1917,13 @@ function checkImportLink() {
   $("#dlg-import").showModal();
 }
 
-$("#btn-import-cancel").addEventListener("click", () => { pendingImport = []; $("#dlg-import").close(); });
+// Vrai quand la liste vient de « Coller une liste » : Annuler y ramène pour corriger.
+let importDepuisListe = false;
+$("#btn-import-cancel").addEventListener("click", () => {
+  pendingImport = [];
+  $("#dlg-import").close();
+  if (importDepuisListe) { importDepuisListe = false; dlgPaste.showModal(); }
+});
 $("#btn-import-ok").addEventListener("click", async () => {
   const btn = $("#btn-import-ok");
   btn.disabled = true;
@@ -1921,6 +1935,7 @@ $("#btn-import-ok").addEventListener("click", async () => {
   try {
     await cloud.saveMany(user.uid, toAdd);
     $("#dlg-import").close();
+    if (importDepuisListe) { importDepuisListe = false; $("#paste-text").value = ""; }
     toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} ajouté${toAdd.length > 1 ? "s" : ""} ✓`);
     if (toAdd.some((i) => !i.cover)) setTimeout(() => completerImages(false), 2500);
   } catch (e) {
@@ -1932,3 +1947,150 @@ $("#btn-import-ok").addEventListener("click", async () => {
 });
 $("#btn-import-ok-bas").addEventListener("click", () => $("#btn-import-ok").click());
 window.addEventListener("hashchange", checkImportLink);
+
+
+// ---------- Coller une liste ----------
+// L'ami colle ses titres (un par ligne) depuis Notes, un message… Aucune autre appli nécessaire.
+// Exemples compris : « Frieren – animé – vu », « One Piece – manga – tome 45 », « Inception ».
+// Une ligne « Mangas : » ou « Films vus : » sert de titre de rubrique pour les lignes suivantes.
+
+const MOTS_TYPES = {
+  livre: "livre", livres: "livre", roman: "livre", romans: "livre", bd: "livre", bds: "livre", "bande dessinee": "livre", "bandes dessinees": "livre", comics: "livre",
+  manga: "manga", mangas: "manga", manhwa: "manga", manhwas: "manga", webtoon: "manga", webtoons: "manga", scan: "manga", scans: "manga",
+  film: "film", films: "film", movie: "film", movies: "film",
+  serie: "serie", series: "serie", "serie tv": "serie", "series tv": "serie",
+  anime: "anime", animes: "anime", "dessin anime": "anime", "dessins animes": "anime",
+};
+const MOTS_STATUTS = {
+  lu: "termine", lue: "termine", lus: "termine", lues: "termine", vu: "termine", vue: "termine", vus: "termine", vues: "termine",
+  fini: "termine", finie: "termine", finis: "termine", finies: "termine", termine: "termine", terminee: "termine", termines: "termine", terminees: "termine", ok: "termine",
+  "en cours": "en_cours", commence: "en_cours", commencee: "en_cours", encours: "en_cours",
+  "a lire": "a_faire", "a voir": "a_faire", "a regarder": "a_faire", envie: "a_faire", "pas commence": "a_faire", "a faire": "a_faire",
+  "en attente": "attente_suite", attente: "attente_suite", "en attente d'une suite": "attente_suite", "en attente de la suite": "attente_suite", "attente suite": "attente_suite", "a jour": "attente_suite",
+  abandonne: "abandonne", abandonnee: "abandonne", abandonnes: "abandonne", arrete: "abandonne", arretee: "abandonne", stop: "abandonne", lache: "abandonne",
+};
+
+function motCle(part) {
+  return normalize(part).replace(/[:.!]+$/, "").replace(/\s+/g, " ").trim();
+}
+
+// Tome, épisode, saison, page… → on garde le texte tel quel.
+function estProgression(part) {
+  const n = motCle(part);
+  return /^(tome|tomes|t|vol|volume|ep|eps|episode|episodes|chapitre|chap|ch|page|p|saison|s)\s*\.?\s*\d/.test(n)
+    || /^s\s*\d+\s*e\s*\d+$/.test(n)
+    || /^\d+\s*(tomes?|episodes?|eps?|saisons?|chapitres?|pages?)$/.test(n);
+}
+
+function noteSur5(part) {
+  const t = part.trim();
+  const m = t.match(/^([0-5])(?:[.,]\d)?\s*\/\s*5$/);
+  if (m) return Number(m[1]);
+  if (/^[★☆*]+$/.test(t) && t.includes("★")) return Math.min(5, (t.match(/★/g) || []).length);
+  return 0;
+}
+
+function decouper(ligne) {
+  // Séparateurs : tiret entouré d'espaces, point-virgule, barre, tabulation (copier-coller d'un tableau).
+  let parts = ligne.split(/\s+[–—-]\s+|\s*[;|\t]\s*/);
+  // Virgules seulement s'il n'y a pas d'autre séparateur.
+  if (parts.length === 1 && ligne.includes(",")) parts = ligne.split(/\s*,\s*/);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+// « Mangas : », « Films vus », « À lire : » → rubrique pour les lignes suivantes (ou null).
+function lireRubrique(ligne) {
+  const n = motCle(ligne);
+  if (!n || n.length > 40) return null;
+  if (MOTS_TYPES[n]) return { type: MOTS_TYPES[n] };
+  if (MOTS_STATUTS[n]) return { status: MOTS_STATUTS[n] };
+  for (const [mt, type] of Object.entries(MOTS_TYPES)) {
+    if (n.startsWith(mt + " ")) {
+      const reste = n.slice(mt.length + 1);
+      if (MOTS_STATUTS[reste]) return { type, status: MOTS_STATUTS[reste] };
+    }
+  }
+  return null;
+}
+
+function analyserListe(texte, typeDefaut, statutDefaut) {
+  const out = [];
+  let rubrique = {};
+  for (let brut of texte.split(/\r?\n/)) {
+    // Puces et numéros en début de ligne : « - », « • », « 1. », « 2) », cases à cocher…
+    const ligne = brut.replace(/^\s*(?:[-–—•*·▪►✓✔☐☑✅]+|\d{1,3}\s*[.)])\s*/, "").trim();
+    if (!ligne) continue;
+    if (/:\s*$/.test(ligne) || lireRubrique(ligne)) {
+      const r = lireRubrique(ligne);
+      if (r) { rubrique = r; continue; }
+      if (/:\s*$/.test(ligne)) continue; // titre de rubrique inconnu : on l'ignore
+    }
+    const parts = decouper(ligne);
+    let title = parts.shift();
+    let type = "", status = "", progress = "", year = "", rating = 0, creator = "";
+    const restes = [];
+    for (const part of parts) {
+      const n = motCle(part);
+      if (!type && MOTS_TYPES[n]) type = MOTS_TYPES[n];
+      else if (!status && MOTS_STATUTS[n]) status = MOTS_STATUTS[n];
+      else if (!progress && estProgression(part)) progress = part.replace(/^./, (c) => c.toUpperCase());
+      else if (!year && /^(19|20)\d\d$/.test(part)) year = part;
+      else if (!rating && noteSur5(part)) rating = noteSur5(part);
+      else restes.push(part);
+    }
+    // Rien de reconnu après des virgules : c'était sans doute une virgule du titre (« Love, Rosie »).
+    if (restes.length && !type && !status && !progress && !year && !rating && !/\s[–—-]\s|[;|\t]/.test(ligne)) {
+      title = [title, ...restes].join(", ");
+    } else if (restes.length) {
+      creator = restes.shift();
+    }
+    // Année collée au titre : « Inception (2010) ».
+    const an = title.match(/^(.*\S)\s*\(((?:19|20)\d\d)\)$/);
+    if (an) { title = an[1]; year = year || an[2]; }
+    title = title.slice(0, 300).trim();
+    if (!title) continue;
+    const t = type || rubrique.type || typeDefaut;
+    // Un tome ou un épisode sans statut précisé = en cours.
+    const s = status || rubrique.status || (progress ? "en_cours" : statutDefaut);
+    out.push({
+      type: TYPES[t] ? t : "livre",
+      title, creator: creator.slice(0, 200), year, status: STATUSES.includes(s) ? s : "termine",
+      progress: progress.slice(0, 100), rating, date: "", notes: "", cover: "",
+    });
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+const dlgPaste = $("#dlg-paste");
+
+function remplirSelectsListe() {
+  const type = $("#paste-type");
+  const prevType = type.value || (filterType !== "tout" ? filterType : "livre");
+  type.replaceChildren(...Object.entries(TYPES).map(([k, t]) => el("option", { value: k, selected: k === prevType }, `${t.emoji} ${t.label}`)));
+  const st = $("#paste-status");
+  const prevSt = st.value || "termine";
+  const labels = { termine: "Lu / Vu", en_cours: "En cours", a_faire: "À lire / À voir", attente_suite: "En attente d'une suite", abandonne: "Abandonné" };
+  st.replaceChildren(...Object.entries(labels).map(([k, l]) => el("option", { value: k, selected: k === prevSt }, l)));
+}
+
+$("#btn-paste-list").addEventListener("click", () => {
+  if (!user) return;
+  dlgMenu.close();
+  remplirSelectsListe();
+  dlgPaste.showModal();
+});
+$("#btn-paste-cancel").addEventListener("click", () => dlgPaste.close());
+$("#btn-paste-next").addEventListener("click", () => {
+  const list = analyserListe($("#paste-text").value, $("#paste-type").value, $("#paste-status").value);
+  if (!list.length) {
+    toast("Colle au moins un titre (un par ligne).");
+    $("#paste-text").focus();
+    return;
+  }
+  pendingImport = list;
+  importDepuisListe = true;
+  dlgPaste.close();
+  showImportPreview();
+});
+$("#btn-paste-next-bas").addEventListener("click", () => $("#btn-paste-next").click());

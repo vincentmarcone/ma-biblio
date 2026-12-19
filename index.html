@@ -241,6 +241,12 @@
       </section>
 
       <section class="block">
+        <h3>📋 Ajouter toute une liste</h3>
+        <p class="muted small">Colle une liste de titres (depuis Notes, un message…) : tout est ajouté d'un coup, après vérification.</p>
+        <button type="button" class="btn ghost" id="btn-paste-list">📋 Coller une liste</button>
+      </section>
+
+      <section class="block">
         <h3>💾 Sauvegarde</h3>
         <p class="muted small">Ta bibliothèque est enregistrée en ligne. Tu peux aussi en garder une copie dans un fichier.</p>
         <button type="button" class="btn ghost" id="btn-export">⬇️ Exporter ma bibliothèque</button>
@@ -291,8 +297,39 @@
     </div>
   </dialog>
 
+  <!-- Coller une liste de titres -->
+  <dialog id="dlg-paste" class="sheet">
+    <div class="sheet-head">
+      <button type="button" class="link" id="btn-paste-cancel">Annuler</button>
+      <h2>Coller une liste</h2>
+      <button type="button" class="link strong" id="btn-paste-next">Suivant</button>
+    </div>
+    <div class="sheet-body">
+      <p class="muted small">Un titre par ligne. Tu peux préciser le type, le statut, le tome ou l'épisode, séparés par un tiret :</p>
+      <p class="paste-example">Frieren – animé – vu<br>One Piece – manga – tome 45<br>Inception – film – à voir<br>Harry Potter à l'école des sorciers</p>
+      <p class="muted small">Astuce : une ligne « Mangas : » ou « Films vus : » s'applique aux titres en dessous.</p>
+      <label class="field">
+        <span>Ta liste</span>
+        <textarea id="paste-text" rows="9" placeholder="Colle ta liste ici…"></textarea>
+      </label>
+      <div class="two">
+        <label class="field">
+          <span>Type si rien n'est précisé</span>
+          <select id="paste-type"></select>
+        </label>
+        <label class="field">
+          <span>Statut si rien n'est précisé</span>
+          <select id="paste-status"></select>
+        </label>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="btn-paste-next-bas">Suivant</button>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>
