@@ -40,6 +40,8 @@ let items = []; // bibliothèque affichée (la mienne ou celle d'un ami)
 let viewing = null; // { uid, name } quand on regarde la bibliothèque d'un ami
 let filterType = "tout";
 let filterStatus = "tout";
+// Tri choisi (gardé sur le téléphone) : récents, note ou nom.
+let sortBy = (() => { try { return localStorage.getItem("ma-biblio-tri") || "recent"; } catch (e) { return "recent"; } })();
 let query = "";
 let editingId = null;
 let readOnly = false;
@@ -424,7 +426,29 @@ function renderFilters() {
     abandonne: "Abandonné",
   };
   for (const s of STATUSES) statusBar.append(statusChip(s, labels[s]));
+
+  const sortBar = $("#sort-bar");
+  sortBar.replaceChildren(el("span", { class: "sort-label" }, "Trier :"));
+  const sorts = { recent: "🕒 Récents", note: "★ Note", nom: "🔤 Nom (A→Z)" };
+  for (const [k, label] of Object.entries(sorts)) {
+    sortBar.append(el("button", {
+      class: "chip" + (sortBy === k ? " on" : ""),
+      onclick: () => {
+        sortBy = k;
+        try { localStorage.setItem("ma-biblio-tri", k); } catch (e) {}
+        render();
+      },
+    }, label));
+  }
 }
+
+const parNom = (a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base", numeric: true });
+const TRIS = {
+  recent: (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+  // Meilleures notes d'abord ; sans note à la fin ; à égalité, par nom.
+  note: (a, b) => (b.rating || 0) - (a.rating || 0) || parNom(a, b),
+  nom: parNom,
+};
 
 function visibleItems() {
   const q = normalize(query);
@@ -434,7 +458,7 @@ function visibleItems() {
     .filter((i) => filterType === "tout" || i.type === filterType)
     .filter((i) => filterStatus === "tout" || i.status === filterStatus)
     .filter((i) => !q || normalize(`${i.title} ${i.creator} ${i.notes}`).includes(q))
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    .sort(TRIS[sortBy] || TRIS.recent);
 }
 
 function render() {
