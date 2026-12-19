@@ -14,7 +14,7 @@ const TYPES = {
   anime: { label: "Animé", plural: "Animés", emoji: "🍥", creator: "Studio", progress: "Ex. S1 E8", done: "Vu", todo: "À voir" },
 };
 
-const STATUSES = ["termine", "en_cours", "a_faire", "attente_suite", "abandonne"];
+const STATUSES = ["termine", "en_cours", "a_faire", "suite_dispo", "attente_suite", "abandonne"];
 
 function statusLabel(status, type) {
   const t = TYPES[type] || TYPES.livre;
@@ -22,6 +22,7 @@ function statusLabel(status, type) {
     case "termine": return t.done;
     case "en_cours": return "En cours";
     case "a_faire": return t.todo;
+    case "suite_dispo": return "🆕 Suite dispo";
     case "attente_suite": return "En attente d'une suite";
     case "abandonne": return "Abandonné";
     default: return status;
@@ -290,7 +291,10 @@ function listenTo(uid, onFail) {
   render();
   unsubItems = cloud.watchItems(uid, (list) => {
     items = list;
-    if (uid === (user && user.uid)) myItems = list;
+    if (uid === (user && user.uid)) {
+      myItems = list;
+      planifierSorties();
+    }
     render();
     if (pendingOpenId && items.some((i) => i.id === pendingOpenId)) {
       const id = pendingOpenId;
@@ -415,6 +419,7 @@ function renderFilters() {
     termine: one ? statusLabel("termine", one) : "Lu / Vu",
     en_cours: "En cours",
     a_faire: one ? statusLabel("a_faire", one) : "À lire / À voir",
+    suite_dispo: "🆕 Suite dispo",
     attente_suite: "En attente d'une suite",
     abandonne: "Abandonné",
   };
@@ -469,6 +474,7 @@ function render() {
         el("div", { class: "item-body" },
           el("div", { class: "item-title" }, it.title),
           el("div", { class: "item-sub" }, sub),
+          !viewing && it.status === "suite_dispo" && sortieNote(it.id) ? el("div", { class: "item-new" }, sortieNote(it.id)) : null,
           el("div", { class: "item-meta" },
             el("span", { class: `badge s-${it.status}` }, statusLabel(it.status, it.type)),
             it.progress ? el("span", { class: "progress" }, it.progress) : null,
@@ -529,6 +535,7 @@ function openForm(id = null) {
   $("#btn-delete").textContent = "Supprimer de ma bibliothèque";
   $("#lookup-results").hidden = true;
   $("#ocr-status").hidden = true;
+  if (existing && !readOnly && existing.status === "suite_dispo" && sortieNote(existing.id)) setStatus(sortieNote(existing.id));
   $("#type-seg").hidden = readOnly;
   $(".cover-actions").hidden = readOnly;
   $("#btn-lookup").hidden = readOnly;
@@ -639,6 +646,7 @@ $("#form-item").addEventListener("submit", async (e) => {
     updatedAt: now,
   };
   dlg.close();
+  if (item.status !== "suite_dispo") setSortieNote(item.id, "");
   try {
     // Avec le cache local, l'enregistrement est immédiat même sans réseau.
     cloud.saveItem(user.uid, item).catch(() => toast("Enregistrement impossible. Réessaie."));
@@ -784,6 +792,7 @@ function activityVerb(it) {
     case "en_cours": return reads ? "lit" : "regarde";
     case "a_faire": return reads ? "veut lire" : "veut voir";
     case "attente_suite": return "attend la suite de";
+    case "suite_dispo": return "a une suite à voir :";
     case "abandonne": return "a abandonné";
     default: return "a ajouté";
   }
@@ -1002,8 +1011,62 @@ function ocrCandidates(data) {
   return lines.slice(0, 3).map((l) => l.text);
 }
 
+// L'IA de Cloudflare lit la couverture (fonction functions/api/couverture.js).
+// Renvoie { type, titre, auteur, tome, annee } ou null si elle n'est pas disponible.
+async function lireAvecIA(file) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
+  try {
+    const image = await compressImage(file, 1024, 0.8);
+    const res = await fetch("/api/couverture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) return { erreur: (data && data.erreur) || "reseau" };
+    return data;
+  } catch (e) {
+    return { erreur: "reseau" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Remplit la fiche avec ce que l'IA a lu, puis cherche en ligne pour proposer la bonne fiche.
+async function remplirDepuisIA(lu) {
+  readForm();
+  if (lu.type && TYPES[lu.type] && lu.type !== draft.type) {
+    draft.type = lu.type;
+    renderTypeSeg();
+    renderStatusSelect();
+  }
+  draft.title = lu.titre;
+  if (lu.auteur && !draft.creator) draft.creator = lu.auteur;
+  if (lu.annee && !draft.year) draft.year = lu.annee;
+  if (lu.tome && !draft.progress && (draft.type === "manga" || draft.type === "livre")) draft.progress = `Tome ${lu.tome}`;
+  $("#f-title").value = draft.title;
+  $("#f-creator").value = draft.creator;
+  $("#f-year").value = draft.year;
+  $("#f-progress").value = draft.progress;
+  setStatus(`🤖 J'ai lu « ${lu.titre}${lu.auteur ? " — " + lu.auteur : ""} ». Je cherche la fiche…`);
+  const found = await runLookup(lu.titre, "D'après la photo, c'est sûrement l'un de ceux-là : touche le bon (ou garde ce que j'ai lu).");
+  if (!dlg.open) return;
+  setStatus(found ? "" : `🤖 J'ai lu « ${lu.titre} ». Rien trouvé en ligne : vérifie la fiche puis enregistre.`);
+}
+
 async function identifyFromCover(file) {
-  setStatus("🔤 Je lis la couverture…");
+  setStatus("🤖 L'IA lit la couverture…");
+  const lu = await lireAvecIA(file);
+  if (!dlg.open) return;
+  if (lu && lu.titre) {
+    await remplirDepuisIA(lu);
+    return;
+  }
+  // L'IA n'a rien trouvé ou n'est pas disponible (quota du jour atteint) : lecture simple sur le téléphone.
+  const pourquoi = lu && lu.erreur === "quota" ? "L'IA a atteint sa limite gratuite du jour. " : "";
+  setStatus(`${pourquoi}🔤 Je lis la couverture…`);
   let candidates = [];
   try {
     const Tesseract = await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js", "Tesseract");
@@ -1042,6 +1105,11 @@ async function scanBarcode(file) {
   } catch (e) { /* lecture impossible */ }
   if (!dlg.open) return;
   if (!code) {
+    if (!$("#f-title").value.trim()) {
+      // Pas de code-barres lisible : l'IA essaie de lire le titre sur la même photo.
+      await identifyFromCover(file);
+      if ($("#f-title").value.trim()) return;
+    }
     setStatus("Code-barres illisible. Prends-le bien à plat, de près, avec de la lumière, puis réessaie.");
     return;
   }
@@ -1344,6 +1412,153 @@ function applyResult(r) {
   toast("Fiche remplie ✓");
 }
 
+// ---------- Nouvelles sorties (animés et séries en attente d'une suite) ----------
+// Une fois par jour (à l'ouverture de l'appli), on regarde sur AniList (animés) et TVmaze (séries)
+// si un nouvel épisode ou une nouvelle saison est sorti depuis qu'on a mis « En attente d'une suite ».
+// Si oui, le statut passe à « 🆕 Suite dispo » et on note ce qui est sorti.
+
+const SORTIES_KEY = "ma-biblio-sorties";
+const SORTIES_DELAI = 12 * 3600 * 1000; // pas plus de deux vérifications par jour
+let sortiesEnCours = false;
+let sortiesTimer = null;
+
+function sortiesNotes() {
+  try { return JSON.parse(localStorage.getItem(SORTIES_KEY + "-notes") || "{}"); } catch (e) { return {}; }
+}
+function sortieNote(id) { return sortiesNotes()[id] || ""; }
+function setSortieNote(id, text) {
+  const notes = sortiesNotes();
+  if (text) notes[id] = text; else delete notes[id];
+  try { localStorage.setItem(SORTIES_KEY + "-notes", JSON.stringify(notes)); } catch (e) { /* rien */ }
+}
+
+function sortiesDerniere() {
+  try { return Number(localStorage.getItem(`${SORTIES_KEY}-${user.uid}`)) || 0; } catch (e) { return 0; }
+}
+
+function planifierSorties() {
+  if (!user || sortiesTimer || Date.now() - sortiesDerniere() < SORTIES_DELAI) return;
+  sortiesTimer = setTimeout(() => { sortiesTimer = null; verifierSorties(false); }, 4000);
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function dateFr(ms) {
+  return new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+}
+
+// « S2 E5 », « Saison 3 », « 2e saison »… → numéro de saison, sinon 0.
+function saisonDe(progress) {
+  const p = normalize(progress || "");
+  const m = p.match(/\bs(?:aison)?\s*(\d+)/) || p.match(/\b(\d+)\s*(?:e|eme|er)?\s*saison/);
+  return m ? Number(m[1]) : 0;
+}
+
+function dateAniList(d) {
+  return d && d.year ? Date.UTC(d.year, (d.month || 12) - 1, d.day || 28) : 0;
+}
+
+async function aniListQuery(query, variables) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const res = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query, variables }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(res.status);
+    return (await res.json()).data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const ANI_CHAMPS = `id format status episodes title{romaji english} startDate{year month day} endDate{year month day}
+  nextAiringEpisode{episode airingAt} airingSchedule(notYetAired:false,perPage:50){nodes{episode airingAt}}
+  relations{edges{relationType node{id type format}}}`;
+const FORMATS_SAISON = ["TV", "TV_SHORT", "ONA"];
+
+// Dernière sortie d'un animé : on suit les « suites » (saison 2, 3, films…) jusqu'à la plus récente sortie.
+async function derniereSortieAnime(titre) {
+  const d = await aniListQuery(`query($s:String){Media(search:$s,type:ANIME,isAdult:false){${ANI_CHAMPS}}}`, { s: titre });
+  let media = d && d.Media;
+  if (!media) return null;
+  let saison = 1;
+  let best = null;
+  const vus = new Set();
+  for (let pas = 0; media && pas < 8 && !vus.has(media.id); pas++) {
+    vus.add(media.id);
+    if (media.status === "RELEASING" || media.status === "FINISHED") {
+      const diffuses = ((media.airingSchedule && media.airingSchedule.nodes) || []).filter((n) => n.airingAt * 1000 <= Date.now());
+      let dernierEp = diffuses.sort((a, b) => b.airingAt - a.airingAt)[0];
+      // Séries très longues (One Piece…) : la liste est coupée, on se fie au prochain épisode annoncé.
+      const prochain = media.nextAiringEpisode;
+      const estime = prochain && prochain.airingAt - 7 * 86400; // une semaine avant le prochain épisode
+      if (prochain && prochain.episode > 1 && estime * 1000 <= Date.now() && (!dernierEp || dernierEp.episode < prochain.episode - 1)) {
+        dernierEp = { episode: prochain.episode - 1, airingAt: estime };
+      }
+      const quand = dernierEp ? dernierEp.airingAt * 1000 : dateAniList(media.status === "FINISHED" ? media.endDate : media.startDate);
+      const nom = media.title.english || media.title.romaji;
+      const film = media.format === "MOVIE";
+      best = {
+        quand,
+        saison: film ? (best ? best.saison : saison) : saison,
+        texte: film
+          ? `Film sorti : ${nom}`
+          : dernierEp && media.status === "RELEASING"
+            ? `Saison ${saison} : épisode ${dernierEp.episode} sorti le ${dateFr(quand)}`
+            : `Saison ${saison} disponible (${media.episodes || "?"} épisodes) : ${nom}`,
+      };
+    }
+    const suite = ((media.relations && media.relations.edges) || [])
+      .find((e) => e.relationType === "SEQUEL" && e.node.type === "ANIME" && [...FORMATS_SAISON, "MOVIE"].includes(e.node.format));
+    if (!suite) break;
+    if (FORMATS_SAISON.includes(suite.node.format)) saison++;
+    await pause(700);
+    const n = await aniListQuery(`query($id:Int){Media(id:$id){${ANI_CHAMPS}}}`, { id: suite.node.id });
+    media = n && n.Media;
+  }
+  return best;
+}
+
+// Dernier épisode sorti d'une série (TVmaze).
+async function derniereSortieSerie(titre) {
+  const show = await getJSON(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(titre)}&embed=previousepisode`);
+  const ep = show && show._embedded && show._embedded.previousepisode;
+  if (!ep || !ep.airstamp) return null;
+  const quand = Date.parse(ep.airstamp);
+  return { quand, saison: ep.season || 0, texte: `S${ep.season} E${ep.number} sorti le ${dateFr(quand)}` };
+}
+
+async function verifierSorties(manuel) {
+  if (!user || viewing || sortiesEnCours) return;
+  sortiesEnCours = true;
+  try { localStorage.setItem(`${SORTIES_KEY}-${user.uid}`, String(Date.now())); } catch (e) { /* rien */ }
+  const aSuivre = myItems.filter((i) => i.status === "attente_suite" && (i.type === "anime" || i.type === "serie")).slice(0, 30);
+  if (manuel) toast(aSuivre.length ? `🔄 Je vérifie ${aSuivre.length} titre${aSuivre.length > 1 ? "s" : ""}…` : "Aucun animé ni série « En attente d'une suite ».");
+  const trouves = [];
+  for (const it of aSuivre) {
+    try {
+      const sortie = it.type === "anime" ? await derniereSortieAnime(it.title) : await derniereSortieSerie(it.title);
+      // Nouveau si c'est sorti après la dernière modification de la fiche,
+      // ou si c'est une saison plus loin que celle notée dans « Où j'en suis ».
+      const depuis = it.updatedAt || it.createdAt || 0;
+      const saisonVue = saisonDe(it.progress);
+      if (sortie && (sortie.quand > depuis || (saisonVue && sortie.saison > saisonVue))) {
+        setSortieNote(it.id, `🆕 ${sortie.texte}`);
+        await cloud.saveItem(user.uid, { ...it, status: "suite_dispo", updatedAt: Date.now() });
+        trouves.push(it.title);
+      }
+    } catch (e) { /* site indisponible : on réessaiera plus tard */ }
+    await pause(800);
+  }
+  sortiesEnCours = false;
+  if (trouves.length) toast(`🆕 Suite dispo : ${trouves.slice(0, 3).join(", ")}${trouves.length > 3 ? "…" : ""}`);
+  else if (manuel && aSuivre.length) toast("Rien de nouveau pour l'instant.");
+}
+
 // ---------- Menu (compte, partage, amis, sauvegarde) ----------
 
 const dlgMenu = $("#dlg-menu");
@@ -1498,6 +1713,11 @@ $("#btn-guest-login").addEventListener("click", () => {
 });
 
 // Sauvegarde : export / import d'un fichier
+$("#btn-sorties").addEventListener("click", () => {
+  dlgMenu.close();
+  verifierSorties(true);
+});
+
 $("#btn-export").addEventListener("click", async () => {
   const json = JSON.stringify({ app: "ma-biblio", version: 2, exportedAt: new Date().toISOString(), items }, null, 2);
   const name = `ma-biblio-${new Date().toLocaleDateString("fr-CA")}.json`;

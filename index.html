@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="icons/favicon-64.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -109,7 +109,7 @@
               <input type="file" id="barcode-input" accept="image/*" capture="environment" hidden>
             </label>
             <label class="btn ghost">
-              📷 Photo de la couverture
+              📷 Photo (l'IA lit tout)
               <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
             </label>
             <label class="btn ghost">
@@ -229,6 +229,12 @@
       </section>
 
       <section class="block">
+        <h3>🆕 Nouvelles sorties</h3>
+        <p class="muted small">Chaque jour, l'appli regarde si un nouvel épisode ou une nouvelle saison est sorti pour tes animés et séries « En attente d'une suite ». Si oui, ils passent en « 🆕 Suite dispo ».</p>
+        <button type="button" class="btn ghost" id="btn-sorties">🔄 Vérifier maintenant</button>
+      </section>
+
+      <section class="block">
         <h3>💾 Sauvegarde</h3>
         <p class="muted small">Ta bibliothèque est enregistrée en ligne. Tu peux aussi en garder une copie dans un fichier.</p>
         <button type="button" class="btn ghost" id="btn-export">⬇️ Exporter ma bibliothèque</button>
@@ -278,6 +284,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=10"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>

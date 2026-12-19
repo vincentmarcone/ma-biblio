@@ -81,6 +81,7 @@ main { padding: 8px 16px calc(100px + var(--safe-b)); max-width: 720px; margin: 
 .badge.s-termine { background: #1f4d33; color: #a8f0c3; }
 .badge.s-en_cours { background: #4d3a14; color: #ffd78a; }
 .badge.s-a_faire { background: #23344f; color: #a9c8ff; }
+.badge.s-suite_dispo { background: #5a1f3f; color: #ffb3dc; font-weight: 600; }
 .badge.s-attente_suite { background: #3f2550; color: #e0b5ff; }
 .badge.s-abandonne { background: #4a2224; color: #ffb0b2; }
 .mini-stars { color: var(--accent); font-size: 0.8rem; letter-spacing: 1px; }
@@ -323,3 +324,6 @@ input, select, textarea { font-size: 16px; }
 .sheet-body { overscroll-behavior: contain; }
 .app-logo { display: block; margin: 0 auto; border-radius: 22px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
 .feed-item.dim { opacity: 0.5; cursor: default; }
+
+/* Nouvelle sortie détectée */
+.item-new { font-size: 0.78rem; color: #ffb3dc; margin-top: 2px; }

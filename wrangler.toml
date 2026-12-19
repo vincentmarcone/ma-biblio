@@ -1,0 +1,10 @@
+# Réglages Cloudflare Pages de Ma Biblio.
+# Le site est servi tel quel depuis la racine du dépôt.
+# « AI » branche l'IA de Cloudflare (Workers AI) à la fonction functions/api/couverture.js.
+# Avec le compte gratuit, l'IA s'arrête toute seule quand le quota du jour est atteint : jamais de facture.
+name = "ma-biblio"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-01"
+
+[ai]
+binding = "AI"

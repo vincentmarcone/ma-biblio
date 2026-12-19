@@ -9,7 +9,9 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 ## Ce que fait l'appli
 
 - Ajouter un livre, un manga, un film, une série ou un animé à la main.
-- Prendre la couverture en photo : la photo sert d'image et l'appli essaie de lire le titre dessus.
+- Prendre la couverture en photo : la photo sert d'image et l'IA de Cloudflare (gratuite) lit le type, le titre, l'auteur et le tome, puis l'appli propose la bonne fiche. Si l'IA n'est pas disponible, lecture simple sur le téléphone.
+- Scanner le code-barres (livres, mangas) : la fiche est remplie avec l'ISBN.
+- 🆕 Nouvelles sorties : une fois par jour, les animés (AniList) et séries (TVmaze) « En attente d'une suite » sont vérifiés ; s'il est sorti un épisode ou une saison, ils passent en « 🆕 Suite dispo ». Bouton « Vérifier maintenant » dans le menu ☰.
 - Bouton « Chercher » pour remplir la fiche automatiquement (auteur, année, couverture) :
   Open Library (livres), AniList (mangas, animés), TVmaze (séries), Wikipédia (films).
 - Statut : lu/vu, en cours, à lire/à voir, en attente d'une suite, abandonné.
@@ -35,3 +37,5 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - `app.js` : tout le fonctionnement
 - `cloud.js` : connexion et base de données (Firebase)
 - `firestore.rules` : qui a le droit de lire et d'écrire
+- `functions/api/couverture.js` : lecture des photos par l'IA de Cloudflare (Workers AI)
+- `wrangler.toml` : réglages Cloudflare Pages (branche l'IA, binding `AI`) ; compte gratuit = arrêt automatique au quota du jour, jamais de facture
