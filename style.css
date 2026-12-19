@@ -349,3 +349,14 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 #empty-hint .btn { margin-top: 8px; }
 /* Tri */
 #sort-bar .sort-label { align-self: center; font-size: 0.85rem; color: var(--muted); white-space: nowrap; padding-right: 2px; }
+/* Statistiques */
+.stats-total { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.stats-total div { background: var(--card); border-radius: 12px; padding: 12px 4px; }
+.stats-total strong { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.stats-total span { font-size: 0.8rem; color: var(--muted); }
+.stat-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.stat-row .e { font-size: 1.4rem; }
+.stat-row .big { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--card-2); overflow: hidden; }
+.stat-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.stat-detail { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); margin-top: -4px; }

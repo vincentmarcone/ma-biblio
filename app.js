@@ -2142,3 +2142,68 @@ $("#btn-share-ask-yes").addEventListener("click", () => {
   dlgShareAsk.close();
   envoyerMonLien();
 });
+
+
+// ---------- Statistiques ----------
+// Calculées sur la bibliothèque affichée (la mienne, ou celle de l'ami que je regarde).
+
+function plur(n, mot) { return `${n} ${mot}${n > 1 ? "s" : ""}`; }
+
+function renderStats() {
+  const body = $("#stats-body");
+  const list = items;
+  $("#stats-title").textContent = viewing ? `Stats de ${viewing.name}` : "Mes stats";
+  const done = list.filter((i) => i.status === "termine").length;
+  const notes = list.filter((i) => i.rating > 0);
+  const moyenne = notes.length ? (notes.reduce((s, i) => s + i.rating, 0) / notes.length).toFixed(1).replace(".", ",") : "–";
+  const annee = new Date().getFullYear();
+  const cetteAnnee = list.filter((i) => i.status === "termine" && (
+    (i.date && i.date.startsWith(String(annee))) || (!i.date && i.updatedAt && new Date(i.updatedAt).getFullYear() === annee)
+  )).length;
+
+  const blocs = [
+    el("div", { class: "stats-total" },
+      el("div", {}, el("strong", {}, list.length), el("span", {}, "au total")),
+      el("div", {}, el("strong", {}, done), el("span", {}, "lus / vus")),
+      el("div", {}, el("strong", {}, moyenne), el("span", {}, "note moyenne")),
+    ),
+  ];
+
+  const maxType = Math.max(1, ...Object.keys(TYPES).map((k) => list.filter((i) => i.type === k).length));
+  const parType = el("section", { class: "block" }, el("h3", {}, "Par catégorie"));
+  for (const [k, t] of Object.entries(TYPES)) {
+    const du = list.filter((i) => i.type === k);
+    const fini = du.filter((i) => i.status === "termine").length;
+    const enCours = du.filter((i) => i.status === "en_cours" || i.status === "suite_dispo").length;
+    const aFaire = du.filter((i) => i.status === "a_faire").length;
+    const attente = du.filter((i) => i.status === "attente_suite").length;
+    const detail = [
+      enCours ? `${enCours} en cours` : "",
+      attente ? `${attente} en attente d'une suite` : "",
+      aFaire ? `${aFaire} ${t.todo.toLowerCase()}` : "",
+    ].filter(Boolean).join(" · ");
+    parType.append(el("div", { class: "stat-row" },
+      el("span", { class: "e" }, t.emoji),
+      el("span", {}, { livre: "Livres lus", manga: "Mangas lus", film: "Films vus", serie: "Séries vues", anime: "Animés vus" }[k]),
+      el("span", { class: "big" }, fini),
+      el("div", { class: "stat-bar" }, el("i", { style: `width:${Math.round((du.length / maxType) * 100)}%` })),
+      el("div", { class: "stat-detail" }, du.length ? `${plur(du.length, "titre")} en tout${detail ? " · " + detail : ""}` : "Rien pour l'instant"),
+    ));
+  }
+  blocs.push(parType);
+
+  const extras = el("section", { class: "block" }, el("h3", {}, "En bref"));
+  const ligne = (txt) => extras.append(el("p", { class: "muted", style: "margin:0" }, txt));
+  ligne(`📅 ${plur(cetteAnnee, "titre")} terminé${cetteAnnee > 1 ? "s" : ""} en ${annee}`);
+  ligne(`⭐ ${plur(notes.length, "titre")} noté${notes.length > 1 ? "s" : ""}`);
+  const top = [...notes].sort((a, b) => b.rating - a.rating || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 3);
+  if (top.length) ligne(`🏆 Meilleures notes : ${top.map((i) => `${i.title} (${i.rating}★)`).join(", ")}`);
+  const abandon = list.filter((i) => i.status === "abandonne").length;
+  if (abandon) ligne(`🚫 ${plur(abandon, "abandon")}`);
+  blocs.push(extras);
+
+  body.replaceChildren(...blocs);
+}
+
+$("#btn-stats").addEventListener("click", () => { renderStats(); $("#dlg-stats").showModal(); });
+$("#btn-stats-close").addEventListener("click", () => $("#dlg-stats").close());

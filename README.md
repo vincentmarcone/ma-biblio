@@ -16,6 +16,7 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
   Open Library (livres), AniList (mangas, animés), TVmaze (séries), Wikipédia (films).
 - Statut : lu/vu, en cours, à lire/à voir, en attente d'une suite, abandonné.
 - Progression (tome, épisode…), note sur 5, date, avis.
+- 📊 Stats (bouton en haut) : total, lus/vus, note moyenne, détail par catégorie, titres terminés dans l'année, meilleures notes. Marche aussi sur la bibliothèque d'un ami.
 - Filtres par type et par statut, recherche, tri par date d'ajout, par note ou par nom (le choix est gardé sur le téléphone).
 - 📋 Coller une liste (menu ☰) : un titre par ligne, avec type / statut / tome en option (« One Piece – manga – tome 45 »), rubriques « Mangas : », vérification avant ajout, doublons ignorés. Aucune autre appli nécessaire. Le bouton est aussi sur l'accueil tant que la bibliothèque est vide ; après l'ajout, l'appli propose de partager sa bibliothèque si ce n'est pas déjà fait.
 - Export / import d'une sauvegarde (fichier JSON).

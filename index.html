@@ -66,6 +66,7 @@
       <div class="top-row">
         <h1 id="app-title">Ma Biblio</h1>
         <div class="top-actions">
+          <button class="icon-btn" id="btn-stats" aria-label="Statistiques">📊</button>
           <button class="icon-btn" id="btn-feed" aria-label="Fil des amis et réactions">👥<span class="dot" id="feed-badge" hidden></span></button>
           <button class="icon-btn" id="btn-menu" aria-label="Mon compte, partage et amis">☰</button>
         </div>
@@ -333,6 +334,16 @@
     </div>
   </dialog>
 
+  <!-- Statistiques -->
+  <dialog id="dlg-stats" class="sheet">
+    <div class="sheet-head">
+      <span></span>
+      <h2 id="stats-title">Mes stats</h2>
+      <button type="button" class="link" id="btn-stats-close">Fermer</button>
+    </div>
+    <div class="sheet-body" id="stats-body"></div>
+  </dialog>
+
   <!-- Proposé après un ajout groupé : partager sa bibliothèque -->
   <dialog id="dlg-share-ask" class="sheet">
     <div class="sheet-head">
@@ -350,6 +361,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>
