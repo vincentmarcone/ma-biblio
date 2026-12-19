@@ -21,6 +21,8 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - 📋 Coller une liste (menu ☰) : un titre par ligne, avec type / statut / tome en option (« One Piece – manga – tome 45 »), rubriques « Mangas : », vérification avant ajout, doublons ignorés. Aucune autre appli nécessaire. Le bouton est aussi sur l'accueil tant que la bibliothèque est vide ; après l'ajout, l'appli propose de partager sa bibliothèque si ce n'est pas déjà fait.
 - Export / import d'une sauvegarde (fichier JSON).
 - Entre amis : bouton « Je l'ajoute aussi », réactions (emoji + petit mot), fil 👥 « Quoi de neuf chez mes amis » et réactions reçues, filtre « En commun ».
+- 👀 Visites : chaque personne qui ouvre ton lien de partage est comptée (une fois par jour) ; le nombre s'affiche dans 📊 Stats.
+- 🔔 Notifications (menu ☰) : prévenu sur le téléphone quand un ami que tu suis ajoute ou termine quelque chose. Sur iPhone, il faut d'abord ajouter l'appli à l'écran d'accueil.
 - Installable comme une appli (iPhone, Android, ordinateur) : icône et manifeste.
 
 ## Comptes et partage
@@ -40,4 +42,6 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - `cloud.js` : connexion et base de données (Firebase)
 - `firestore.rules` : qui a le droit de lire et d'écrire
 - `functions/api/couverture.js` : lecture des photos par l'IA de Cloudflare (Workers AI)
+- `functions/api/s/[[route]].js` : visites et notifications (Web Push), stockage Workers KV (binding `KV`)
+- `sw.js` : affiche les notifications sur le téléphone
 - `wrangler.toml` : réglages Cloudflare Pages (branche l'IA, binding `AI`) ; compte gratuit = arrêt automatique au quota du jour, jamais de facture

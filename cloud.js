@@ -226,3 +226,8 @@ export function watchInbox(uid, cb) {
     () => cb([]),
   );
 }
+
+// Jeton du compte connecté, pour les fonctions Cloudflare (visites, notifications).
+export async function idToken() {
+  return auth.currentUser ? auth.currentUser.getIdToken() : null;
+}

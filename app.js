@@ -2,7 +2,7 @@
 // Chaque personne a son compte ; sa bibliothèque est enregistrée en ligne (Firebase)
 // et peut être partagée en lecture seule avec ses amis via un lien.
 
-import * as cloud from "./cloud.js?v=8";
+import * as cloud from "./cloud.js?v=9";
 
 // ---------- Réglages ----------
 
@@ -236,6 +236,7 @@ cloud.watchUser(async (u) => {
     });
     await importLocalItems();
     setTimeout(checkImportLink, 600);
+    setTimeout(() => { synchroAmis(); preparerNotifs(); }, 1500);
   } else {
     profile = null;
     if (unsubInbox) { unsubInbox(); unsubInbox = null; }
@@ -334,6 +335,7 @@ async function openFriend(uid) {
     return;
   }
   viewing = { uid, name: p.name || "un ami" };
+  if (!user || user.uid !== uid) compterVisite(uid);
   commonOnly = false;
   if (user && !myItems.length) {
     try { myItems = await cloud.getItems(user.uid); } catch (e) { myItems = []; }
@@ -383,6 +385,7 @@ async function addFriend() {
   try {
     await cloud.saveFriends(user.uid, friends);
     profile = { ...profile, friends };
+    synchroAmis();
     toast(`${viewing.name} ajouté à tes amis ⭐`);
     renderViewerBar();
     renderMenu();
@@ -675,6 +678,7 @@ $("#form-item").addEventListener("submit", async (e) => {
     // Avec le cache local, l'enregistrement est immédiat même sans réseau.
     cloud.saveItem(user.uid, item).catch(() => toast("Enregistrement impossible. Réessaie."));
     toast(editingId ? "Modifié ✓" : "Ajouté à ta bibliothèque ✓");
+    if (!existing || existing.status !== item.status) annoncer(`${activityVerb(item)} « ${item.title} »`);
   } catch (err) {
     toast("Enregistrement impossible. Réessaie.");
   }
@@ -711,6 +715,7 @@ $("#btn-copy").addEventListener("click", async () => {
     renderCopyButton(src);
     render();
     toast(`Ajouté à ta liste « ${statusLabel("a_faire", src.type)} » ✓`);
+    annoncer(`${activityVerb(copy)} « ${copy.title} »`);
   } catch (e) {
     toast("Ajout impossible pour l'instant.");
   }
@@ -1659,7 +1664,7 @@ async function completerImages(manuel) {
 // ---------- Menu (compte, partage, amis, sauvegarde) ----------
 
 const dlgMenu = $("#dlg-menu");
-$("#btn-menu").addEventListener("click", () => { renderMenu(); dlgMenu.showModal(); });
+$("#btn-menu").addEventListener("click", () => { renderMenu(); renderNotifs(); dlgMenu.showModal(); });
 $("#btn-menu-close").addEventListener("click", () => dlgMenu.close());
 
 function shareLink() {
@@ -1699,6 +1704,7 @@ async function removeFriend(uid) {
   try {
     await cloud.saveFriends(user.uid, friends);
     profile = { ...profile, friends };
+    synchroAmis();
     renderMenu();
     renderViewerBar();
   } catch (e) {
@@ -1962,6 +1968,7 @@ $("#btn-import-ok").addEventListener("click", async () => {
     await cloud.saveMany(user.uid, toAdd);
     $("#dlg-import").close();
     if (importDepuisListe) { importDepuisListe = false; $("#paste-text").value = ""; }
+    annoncer(toAdd.length === 1 ? `${activityVerb(toAdd[0])} « ${toAdd[0].title} »` : `a ajouté ${toAdd.length} titres à sa bibliothèque`);
     toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} ajouté${toAdd.length > 1 ? "s" : ""} ✓`);
     if (toAdd.some((i) => !i.cover)) setTimeout(() => completerImages(false), 2500);
     if (profile && !profile.shared) setTimeout(() => $("#dlg-share-ask").showModal(), 1200);
@@ -2202,8 +2209,152 @@ function renderStats() {
   if (abandon) ligne(`🚫 ${plur(abandon, "abandon")}`);
   blocs.push(extras);
 
+  if (!viewing && user) {
+    const vues = el("p", { class: "muted", style: "margin:0" }, "Chargement…");
+    blocs.push(el("section", { class: "block" }, el("h3", {}, "👀 Visites de ta bibliothèque"), vues));
+    if (!(profile && profile.shared)) {
+      vues.textContent = "Ta bibliothèque n'est pas partagée : active le partage dans le menu ☰ pour que tes amis puissent la voir.";
+    } else {
+      apiSociale("vues", null, "GET").then((r) => {
+        if (!r || typeof r.total !== "number") { vues.textContent = "Nombre de visites indisponible pour l'instant."; return; }
+        vues.textContent = r.total
+          ? `${plur(r.total, "personne")} ${r.total > 1 ? "ont" : "a"} regardé ta bibliothèque (${r.semaine} ces 7 derniers jours).`
+          : "Personne n'a encore ouvert ton lien de partage. Envoie-le à tes amis depuis le menu ☰ !";
+      });
+    }
+  }
+
   body.replaceChildren(...blocs);
 }
 
 $("#btn-stats").addEventListener("click", () => { renderStats(); $("#dlg-stats").showModal(); });
 $("#btn-stats-close").addEventListener("click", () => $("#dlg-stats").close());
+
+
+// ---------- Visites et notifications (fonctions Cloudflare : functions/api/s/) ----------
+
+async function apiSociale(route, data, method = "POST") {
+  try {
+    const headers = { "Content-Type": "application/json" };
+    const token = user ? await cloud.idToken() : null;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`/api/s/${route}`, { method, headers, body: method === "POST" ? JSON.stringify(data || {}) : undefined });
+    return res.ok ? await res.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Identifiant du visiteur : son compte s'il est connecté, sinon un numéro tiré au hasard gardé sur le téléphone.
+function idVisiteur() {
+  if (user) return user.uid;
+  try {
+    let id = localStorage.getItem("ma-biblio-visiteur");
+    if (!id) { id = "v" + crypto.getRandomValues(new Uint32Array(3)).join("").slice(0, 20); localStorage.setItem("ma-biblio-visiteur", id); }
+    return id;
+  } catch (e) {
+    return "";
+  }
+}
+
+function compterVisite(biblio) {
+  const visiteur = idVisiteur();
+  if (visiteur) apiSociale("vue", { biblio, visiteur });
+}
+
+// Dit au serveur quels amis je suis (pour qu'ils me préviennent quand ils ajoutent quelque chose).
+// Envoyé seulement quand la liste a changé.
+function synchroAmis() {
+  if (!user || !profile) return;
+  const amis = ((profile.friends) || []).map((f) => f.uid).sort();
+  const cle = `ma-biblio-amis-sync-${user.uid}`;
+  const sig = JSON.stringify(amis);
+  try { if (localStorage.getItem(cle) === sig) return; } catch (e) {}
+  apiSociale("amis", { amis }).then((r) => { if (r && r.ok) try { localStorage.setItem(cle, sig); } catch (e) {} });
+}
+
+// Prévient mes amis (seulement si ma bibliothèque est partagée, sinon ils ne pourraient pas la voir).
+function annoncer(texte) {
+  if (!user || !profile || !profile.shared) return;
+  apiSociale("annonce", { nom: myName(), texte });
+}
+
+// --- Notifications sur ce téléphone ---
+
+const estIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const estInstallee = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushPossible = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let swReg = null;
+
+function cleEnOctets(b64u) {
+  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+async function preparerNotifs() {
+  if (pushPossible && !swReg) {
+    try { swReg = await navigator.serviceWorker.register("sw.js"); } catch (e) { swReg = null; }
+  }
+  // Déjà autorisé : on renvoie l'abonnement (il peut changer avec le temps).
+  if (swReg && Notification.permission === "granted") {
+    try {
+      const sub = await swReg.pushManager.getSubscription();
+      if (sub) apiSociale("abonner", { abonnement: sub.toJSON() });
+    } catch (e) {}
+  }
+  renderNotifs();
+}
+
+async function renderNotifs() {
+  const btn = $("#btn-notif");
+  const txt = $("#notif-text");
+  if (!btn) return;
+  btn.hidden = false;
+  if (!pushPossible) {
+    btn.hidden = true;
+    txt.textContent = estIOS && !estInstallee
+      ? "Sur iPhone, ajoute d'abord Ma Biblio à ton écran d'accueil (Safari → Partager → « Sur l'écran d'accueil »), puis ouvre-la depuis l'icône pour activer les notifications."
+      : "Ce navigateur ne permet pas les notifications.";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    btn.hidden = true;
+    txt.textContent = "Les notifications sont bloquées pour Ma Biblio. Tu peux les réautoriser dans les réglages de ton téléphone.";
+    return;
+  }
+  let actif = false;
+  try { actif = Notification.permission === "granted" && !!(swReg && await swReg.pushManager.getSubscription()); } catch (e) {}
+  txt.textContent = actif
+    ? "✅ Activées sur cet appareil : tu es prévenu quand un ami ajoute quelque chose."
+    : "Reçois une notification quand un ami ajoute un livre, un film ou un animé.";
+  btn.textContent = actif ? "🔕 Couper les notifications" : "🔔 Activer les notifications";
+  btn.dataset.actif = actif ? "1" : "";
+}
+
+$("#btn-notif").addEventListener("click", async () => {
+  const btn = $("#btn-notif");
+  btn.disabled = true;
+  try {
+    if (!swReg) swReg = await navigator.serviceWorker.register("sw.js");
+    if (btn.dataset.actif) {
+      const sub = await swReg.pushManager.getSubscription();
+      if (sub) { await apiSociale("desabonner", { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      toast("Notifications coupées sur cet appareil.");
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") { toast("Notifications non autorisées."); return; }
+      const r = await apiSociale("cle", null, "GET");
+      if (!r || !r.cle) { toast("Activation impossible pour l'instant. Réessaie."); return; }
+      await navigator.serviceWorker.ready;
+      const sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleEnOctets(r.cle) });
+      const ok = await apiSociale("abonner", { abonnement: sub.toJSON() });
+      toast(ok && ok.ok ? "🔔 Notifications activées !" : "Activation impossible pour l'instant. Réessaie.");
+    }
+  } catch (e) {
+    toast("Activation impossible sur cet appareil.");
+  } finally {
+    btn.disabled = false;
+    renderNotifs();
+  }
+});

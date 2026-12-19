@@ -8,3 +8,8 @@ compatibility_date = "2026-12-01"
 
 [ai]
 binding = "AI"
+
+# « KV » : stockage gratuit pour le compteur de visites et les notifications (functions/api/s/).
+[[kv_namespaces]]
+binding = "KV"
+id = "b574b023fee442fc8e74038670609069"
