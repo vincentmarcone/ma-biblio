@@ -226,6 +226,10 @@
           <p class="muted small">Toute personne qui a ce lien voit ta bibliothèque (notes et avis compris), sans pouvoir la modifier. Ta liste d'amis reste privée.</p>
           <p class="share-link" id="share-link"></p>
           <button type="button" class="btn" id="btn-share">📤 Envoyer le lien à un ami</button>
+          <label class="switch-row">
+            <span>Garder mes stats pour moi<br><span class="muted small">Tes amis voient ta bibliothèque, mais pas l'onglet 📊</span></span>
+            <input type="checkbox" id="stats-private-toggle" class="switch">
+          </label>
         </div>
       </section>
 
@@ -367,6 +371,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </body>
 </html>

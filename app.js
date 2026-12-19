@@ -237,6 +237,9 @@ cloud.watchUser(async (u) => {
     await importLocalItems();
     setTimeout(checkImportLink, 600);
     setTimeout(() => { synchroAmis(); preparerNotifs(); }, 1500);
+    apiSociale(`statsprivees?biblio=${encodeURIComponent(u.uid)}`, null, "GET").then((r) => {
+      if (r) try { localStorage.setItem(`ma-biblio-stats-privees-${u.uid}`, r.prive ? "1" : "0"); renderMenu(); } catch (e) {}
+    });
   } else {
     profile = null;
     if (unsubInbox) { unsubInbox(); unsubInbox = null; }
@@ -310,6 +313,7 @@ function listenTo(uid, onFail) {
 function openMine() {
   viewing = null;
   history.replaceState(null, "", APP_URL);
+  majBoutonStats();
   showScreen("app");
   listenTo(user.uid, () => toast("Impossible de charger ta bibliothèque. Vérifie ta connexion."));
   renderViewerBar();
@@ -334,7 +338,10 @@ async function openFriend(uid) {
     }
     return;
   }
-  viewing = { uid, name: p.name || "un ami" };
+  viewing = { uid, name: p.name || "un ami", statsPrivees: true };
+  apiSociale(`statsprivees?biblio=${encodeURIComponent(uid)}`, null, "GET").then((r) => {
+    if (viewing && viewing.uid === uid) { viewing.statsPrivees = !r || r.prive !== false; majBoutonStats(); }
+  });
   if (!user || user.uid !== uid) compterVisite(uid);
   commonOnly = false;
   if (user && !myItems.length) {
@@ -345,6 +352,7 @@ async function openFriend(uid) {
   filterStatus = "tout";
   showScreen("app");
   listenTo(uid, () => toast("Impossible de charger cette bibliothèque."));
+  majBoutonStats();
   renderViewerBar();
   renderMenu();
 }
@@ -1682,6 +1690,7 @@ function renderMenu() {
   $("#share-toggle").checked = shared;
   $("#share-on").hidden = !shared;
   $("#share-link").textContent = shareLink();
+  $("#stats-private-toggle").checked = mesStatsPrivees();
 
   const box = $("#friends-list");
   box.replaceChildren();
@@ -2357,4 +2366,30 @@ $("#btn-notif").addEventListener("click", async () => {
     btn.disabled = false;
     renderNotifs();
   }
+});
+
+
+// ---------- Stats privées ----------
+// Le réglage est gardé sur Cloudflare (functions/api/s/) et en copie sur le téléphone.
+// Chez un ami, l'onglet 📊 est caché tant qu'on ne sait pas qu'il est autorisé.
+
+function mesStatsPrivees() {
+  try { return localStorage.getItem(`ma-biblio-stats-privees-${user ? user.uid : ""}`) === "1"; } catch (e) { return false; }
+}
+
+function majBoutonStats() {
+  $("#btn-stats").hidden = !!(viewing && viewing.statsPrivees);
+  if (viewing && viewing.statsPrivees && $("#dlg-stats").open) $("#dlg-stats").close();
+}
+
+$("#stats-private-toggle").addEventListener("change", async (e) => {
+  const prive = e.target.checked;
+  const r = await apiSociale("statsprivees", { prive });
+  if (!r || !r.ok) {
+    e.target.checked = !prive;
+    toast("Impossible de changer ce réglage pour l'instant.");
+    return;
+  }
+  try { localStorage.setItem(`ma-biblio-stats-privees-${user.uid}`, prive ? "1" : "0"); } catch (err) {}
+  toast(prive ? "🔒 Tes stats sont maintenant privées." : "📊 Tes amis peuvent voir tes stats.");
 });

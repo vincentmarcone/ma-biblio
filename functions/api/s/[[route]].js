@@ -216,6 +216,13 @@ export async function onRequest(context) {
     return json({ total: jours.length, semaine: jours.filter((j) => j >= jour - 6).length });
   }
 
+  // --- Stats privées : réglage lisible par tous, modifiable par le propriétaire ---
+  if (route === "statsprivees" && request.method === "GET") {
+    const biblio = new URL(request.url).searchParams.get("biblio") || "";
+    if (!ID.test(biblio)) return json({ prive: false });
+    return json({ prive: (await env.KV.get(`prive:${biblio}`)) === "1" });
+  }
+
   // --- Notifications ---
   if (route === "cle" && request.method === "GET") {
     return json({ cle: (await vapid(env)).publique });
@@ -223,6 +230,11 @@ export async function onRequest(context) {
 
   const uid = await compte(request);
   if (!uid) return json({ erreur: "connexion" }, 401);
+
+  if (route === "statsprivees" && request.method === "POST") {
+    await env.KV.put(`prive:${uid}`, corps.prive ? "1" : "0");
+    return json({ ok: true, prive: !!corps.prive });
+  }
 
   if (route === "abonner" && request.method === "POST") {
     const a = corps.abonnement || {};
