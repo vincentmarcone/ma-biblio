@@ -1242,6 +1242,32 @@ async function lookupIsbn(isbn) {
 
 // ---------- Recherche en ligne ----------
 
+// Images Wikipédia : même fichier, mais toujours servi par upload.wikimedia.org (seul domaine accepté).
+function wikiImg(u) {
+  return (u || "").replace(/^https:\/\/thumb\.wikimedia\.org\//, "https://upload.wikimedia.org/").replace(/\?.*$/, "");
+}
+
+// Affiches des films sur Wikipédia en anglais (titre anglais → image).
+async function affichesAnglaises(titres) {
+  const out = {};
+  if (!titres.length) return out;
+  try {
+    const d = await getJSON("https://en.wikipedia.org/w/api.php?action=query&redirects=1&prop=pageimages&piprop=thumbnail" +
+      `&pithumbsize=400&pilicense=any&format=json&origin=*&titles=${encodeURIComponent(titres.slice(0, 20).join("|"))}`);
+    const q = d.query || {};
+    const alias = {};
+    for (const r of [...(q.normalized || []), ...(q.redirects || [])]) alias[r.to] = r.from;
+    for (const p of Object.values(q.pages || {})) {
+      if (!p.thumbnail) continue;
+      let t = p.title;
+      out[t] = wikiImg(p.thumbnail.source);
+      while (alias[t]) { t = alias[t]; out[t] = wikiImg(p.thumbnail.source); }
+    }
+  } catch (e) { /* pas d'affiche : on garde l'image française */ }
+  return out;
+}
+
+
 async function getJSON(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
@@ -1291,28 +1317,31 @@ const LOOKUPS = {
       cover: (show.image && show.image.medium) || "",
     }));
   },
-  // Films : Wikipédia en français (on garde les pages dont la description commence par « film »).
+  // Films : Wikipédia en français pour le titre (on garde les pages dont la description commence par « film »),
+  // et l'affiche officielle prise sur Wikipédia en anglais (la version française n'a pas d'affiches).
   async film(q) {
     const url = "https://fr.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=15" +
       `&gsrsearch=${encodeURIComponent(q + " film")}` +
-      "&prop=pageimages|description&piprop=thumbnail&pithumbsize=400&format=json&origin=*";
+      "&prop=pageimages|description|langlinks&lllang=en&lllimit=50&piprop=thumbnail&pithumbsize=400&format=json&origin=*";
     const d = await getJSON(url);
-    const pages = Object.values((d.query && d.query.pages) || {}).sort((a, b) => a.index - b.index);
-    return pages
+    const pages = Object.values((d.query && d.query.pages) || {})
+      .sort((a, b) => a.index - b.index)
       .filter((p) => /^(film|téléfilm|long[- ]métrage)/i.test(p.description || ""))
-      .slice(0, 8)
-      .map((p) => {
-        const desc = p.description || "";
-        const year = (desc.match(/\b(19|20)\d{2}\b/) || [""])[0];
-        const director = (desc.match(/(?:réalisé par|film d'animation de|film de) (.+?)(?:,| sorti| en \d|$)/i) || [, ""])[1].trim();
-        return {
-          title: p.title.replace(/\s*\((?:film|film, \d{4}|\d{4})\)$/i, ""),
-          creator: director,
-          year,
-          cover: (p.thumbnail && p.thumbnail.source) || "",
-          extra: desc,
-        };
-      });
+      .slice(0, 8);
+    const affiches = await affichesAnglaises(pages.map((p) => p.langlinks && p.langlinks[0] && p.langlinks[0]["*"]).filter(Boolean));
+    return pages.map((p) => {
+      const desc = p.description || "";
+      const year = (desc.match(/\b(19|20)\d{2}\b/) || [""])[0];
+      const director = (desc.match(/(?:réalisé par|film d'animation de|film de) (.+?)(?:,| sorti| en \d|$)/i) || [, ""])[1].trim();
+      const en = p.langlinks && p.langlinks[0] && p.langlinks[0]["*"];
+      return {
+        title: p.title.replace(/\s*\((?:film|film, \d{4}|\d{4})\)$/i, ""),
+        creator: director,
+        year,
+        cover: (en && affiches[en]) || wikiImg(p.thumbnail && p.thumbnail.source),
+        extra: desc,
+      };
+    });
   },
 };
 
@@ -1438,7 +1467,7 @@ function sortiesDerniere() {
 
 function planifierSorties() {
   if (!user || sortiesTimer || Date.now() - sortiesDerniere() < SORTIES_DELAI) return;
-  sortiesTimer = setTimeout(() => { sortiesTimer = null; verifierSorties(false); }, 4000);
+  sortiesTimer = setTimeout(async () => { sortiesTimer = null; await verifierSorties(false); completerImages(false); }, 4000);
 }
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1557,6 +1586,50 @@ async function verifierSorties(manuel) {
   sortiesEnCours = false;
   if (trouves.length) toast(`🆕 Suite dispo : ${trouves.slice(0, 3).join(", ")}${trouves.length > 3 ? "…" : ""}`);
   else if (manuel && aSuivre.length) toast("Rien de nouveau pour l'instant.");
+}
+
+// ---------- Images manquantes ----------
+// Pour chaque fiche sans image, on cherche en ligne (Wikipédia pour les films, TVmaze, AniList, Open Library…)
+// et on prend l'image du résultat dont le titre correspond.
+
+function titreProche(a, b) {
+  const x = normalize(a).replace(/[^a-z0-9]/g, "");
+  const y = normalize(b).replace(/[^a-z0-9]/g, "");
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+}
+
+async function imageInternet(it) {
+  const results = await LOOKUPS[it.type](it.title);
+  const bon = results.find((r) => r.cover && titreProche(r.title, it.title) && (!it.year || !r.year || Math.abs(Number(r.year) - Number(it.year)) <= 1))
+    || results.find((r) => r.cover && titreProche(r.title, it.title))
+    // Titre écrit autrement (« 1re partie » / « partie 1 »…) : même année, parmi les résultats de la recherche.
+    || (it.year ? results.find((r) => r.cover && r.year === it.year) : null);
+  return bon ? bon.cover : "";
+}
+
+let imagesEnCours = false;
+async function completerImages(manuel) {
+  if (!user || viewing || imagesEnCours) return;
+  const sansImage = myItems.filter((i) => !i.cover);
+  if (!sansImage.length) {
+    if (manuel) toast("Toutes tes fiches ont déjà une image ✓");
+    return;
+  }
+  imagesEnCours = true;
+  if (manuel) toast(`🖼️ Je cherche ${sansImage.length} image${sansImage.length > 1 ? "s" : ""}…`);
+  let trouvees = 0;
+  for (const it of sansImage) {
+    try {
+      const cover = safeImg(await imageInternet(it));
+      if (cover) {
+        await cloud.saveItem(user.uid, { ...it, cover });
+        trouvees++;
+      }
+    } catch (e) { /* site indisponible : on réessaiera */ }
+    await pause(400);
+  }
+  imagesEnCours = false;
+  if (manuel || trouvees) toast(trouvees ? `🖼️ ${trouvees} image${trouvees > 1 ? "s" : ""} ajoutée${trouvees > 1 ? "s" : ""} ✓` : "Aucune image trouvée pour l'instant.");
 }
 
 // ---------- Menu (compte, partage, amis, sauvegarde) ----------
@@ -1713,6 +1786,11 @@ $("#btn-guest-login").addEventListener("click", () => {
 });
 
 // Sauvegarde : export / import d'un fichier
+$("#btn-images").addEventListener("click", () => {
+  dlgMenu.close();
+  completerImages(true);
+});
+
 $("#btn-sorties").addEventListener("click", () => {
   dlgMenu.close();
   verifierSorties(true);
@@ -1844,6 +1922,7 @@ $("#btn-import-ok").addEventListener("click", async () => {
     await cloud.saveMany(user.uid, toAdd);
     $("#dlg-import").close();
     toast(`${toAdd.length} élément${toAdd.length > 1 ? "s" : ""} ajouté${toAdd.length > 1 ? "s" : ""} ✓`);
+    if (toAdd.some((i) => !i.cover)) setTimeout(() => completerImages(false), 2500);
   } catch (e) {
     toast("Ajout impossible pour l'instant. Réessaie.");
   } finally {
