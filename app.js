@@ -1826,6 +1826,8 @@ function checkImportLink() {
     ? `${fresh} élément${fresh > 1 ? "s" : ""} à ajouter à ta bibliothèque :`
     : "Tout est déjà dans ta bibliothèque.";
   $("#btn-import-ok").hidden = !fresh;
+  $("#btn-import-ok-bas").hidden = !fresh;
+  $("#btn-import-ok-bas").textContent = `➕ Ajouter ${fresh > 1 ? `les ${fresh}` : ""}`.trim();
   $("#dlg-import").showModal();
 }
 
@@ -1849,4 +1851,5 @@ $("#btn-import-ok").addEventListener("click", async () => {
     pendingImport = [];
   }
 });
+$("#btn-import-ok-bas").addEventListener("click", () => $("#btn-import-ok").click());
 window.addEventListener("hashchange", checkImportLink);

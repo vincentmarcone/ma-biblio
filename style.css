@@ -327,3 +327,17 @@ input, select, textarea { font-size: 16px; }
 
 /* Nouvelle sortie détectée */
 .item-new { font-size: 0.78rem; color: #ffb3dc; margin-top: 2px; }
+
+/* Fiches sur iPhone : l'en-tête (Annuler / Ajouter / Enregistrer) reste toujours visible,
+   seul le contenu défile, et on ne déclenche plus le « tirer pour recharger » de Safari. */
+dialog.sheet[open] { display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: contain; max-height: 94dvh; }
+dialog.sheet > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+dialog.sheet .sheet-head { flex: none; }
+dialog.sheet .sheet-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscroll-behavior: none; }
+@media (min-width: 700px) { dialog.sheet[open] { max-height: 88dvh; } }
+
+/* Gros bouton en bas de la fenêtre d'ajout depuis un lien */
+.sheet-foot { flex: none; padding: 12px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--bg); }
+.sheet-foot .btn { width: 100%; }
+.sheet-head .link:focus { outline: none; }
