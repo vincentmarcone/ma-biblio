@@ -32,6 +32,15 @@ function statusLabel(status, type) {
 const LOCAL_KEY = "ma-biblio-v1"; // ancienne version (avant les comptes)
 const APP_URL = location.origin + location.pathname;
 
+// Tris de la liste (définis ici, avant tout affichage : la liste peut s'afficher dès le démarrage).
+const parNom = (a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base", numeric: true });
+const TRIS = {
+  recent: (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+  // Meilleures notes d'abord ; sans note à la fin ; à égalité, par nom.
+  note: (a, b) => (b.rating || 0) - (a.rating || 0) || parNom(a, b),
+  nom: parNom,
+};
+
 // ---------- État ----------
 
 let user = null; // compte connecté
@@ -453,13 +462,7 @@ function renderFilters() {
   }
 }
 
-const parNom = (a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base", numeric: true });
-const TRIS = {
-  recent: (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
-  // Meilleures notes d'abord ; sans note à la fin ; à égalité, par nom.
-  note: (a, b) => (b.rating || 0) - (a.rating || 0) || parNom(a, b),
-  nom: parNom,
-};
+
 
 function visibleItems() {
   const q = normalize(query);
