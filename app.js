@@ -1368,10 +1368,11 @@ const LOOKUPS = {
     const d = await getJSON(url);
     return Object.values((d.query && d.query.pages) || {})
       .sort((a, b) => a.index - b.index)
-      .filter((p) => /video game/i.test(p.description || ""))
+      // « 2005 open world racing game » compte aussi ; on écarte les pages de franchise ou de série.
+      .filter((p) => /\bgame\b/i.test(p.description || "") && !/franchise|series/i.test(p.description || ""))
       .slice(0, 8)
       .map((p) => ({
-        title: p.title.replace(/\s*\((?:\d{4} )?video game\)$/i, ""),
+        title: p.title.replace(/\s*\((?:\d{4} )?(?:video )?game\)$/i, ""),
         creator: "",
         year: ((p.description || "").match(/\b(19|20)\d{2}\b/) || [""])[0],
         cover: wikiImg(p.thumbnail && p.thumbnail.source),
