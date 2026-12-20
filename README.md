@@ -2,7 +2,7 @@
 
 **Adresse : https://ma-biblio.pages.dev/** (Cloudflare Pages, projet `ma-biblio`, même compte que penalites-hockey ; chaque commit sur `main` est mis en ligne automatiquement)
 
-Bibliothèque personnelle pour noter tout ce qu'on a lu ou vu : livres, mangas, films, séries et animés.
+Bibliothèque personnelle pour noter tout ce qu'on a lu ou vu : livres, mangas, films, séries, animés et jeux vidéo.
 
 Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrockets ni avec penalites-hockey.
 
@@ -13,7 +13,7 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Scanner le code-barres (livres, mangas) : la fiche est remplie avec l'ISBN.
 - 🆕 Nouvelles sorties : une fois par jour, les animés (AniList) et séries (TVmaze) « En attente d'une suite » sont vérifiés ; s'il est sorti un épisode ou une saison, ils passent en « 🆕 Suite dispo ». Bouton « Vérifier maintenant » dans le menu ☰.
 - Bouton « Chercher » pour remplir la fiche automatiquement (auteur, année, couverture) :
-  Open Library (livres), AniList (mangas, animés), TVmaze (séries), Wikipédia (films).
+  Open Library (livres), AniList (mangas, animés), TVmaze (séries), Wikipédia (films), Wikipédia en anglais (jeux vidéo).
 - Statut : lu/vu, en cours, à lire/à voir, en attente d'une suite, abandonné.
 - Progression (tome, épisode…), note sur 5, date, avis.
 - 📊 Stats (bouton en haut) : total, lus/vus, note moyenne, détail par catégorie, titres terminés dans l'année, meilleures notes. Marche aussi sur la bibliothèque d'un ami, sauf s'il a coché « Garder mes stats pour moi » (menu ☰, partage ; réglage gardé dans Workers KV).

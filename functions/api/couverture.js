@@ -7,9 +7,9 @@ const MODELES = [
   "@cf/google/gemma-4-26b-a4b-it",
 ];
 
-const CONSIGNE = `Tu regardes la photo d'un livre, d'un manga, d'un DVD/Blu-ray, d'une affiche de film, de série ou d'animé.
+const CONSIGNE = `Tu regardes la photo d'un livre, d'un manga, d'un DVD/Blu-ray, d'une affiche de film, de série ou d'animé, ou d'une jaquette de jeu vidéo.
 Lis ce qui est écrit dessus et réponds UNIQUEMENT avec un objet JSON, sans texte autour :
-{"type":"livre|manga|film|serie|anime","titre":"","auteur":"","tome":"","annee":""}
+{"type":"livre|manga|film|serie|anime|jeu","titre":"","auteur":"","tome":"","annee":""}
 - "titre" : le titre principal, sans le numéro de tome.
 - "auteur" : l'auteur (ou le réalisateur, ou le studio) s'il est écrit, sinon "".
 - "tome" : le numéro de tome ou de volume s'il est visible, sinon "".
@@ -66,7 +66,7 @@ export async function onRequestPost({ request, env }) {
       });
       const lu = extraire(res && res.response);
       if (!lu) continue;
-      const type = ["livre", "manga", "film", "serie", "anime"].includes(lu.type) ? lu.type : "";
+      const type = ["livre", "manga", "film", "serie", "anime", "jeu"].includes(lu.type) ? lu.type : "";
       return json({
         type,
         titre: nettoyer(lu.titre, 200),

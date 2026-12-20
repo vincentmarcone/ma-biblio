@@ -12,6 +12,7 @@ const TYPES = {
   film: { label: "Film", plural: "Films", emoji: "🎬", creator: "Réalisateur", progress: "", done: "Vu", todo: "À voir" },
   serie: { label: "Série", plural: "Séries", emoji: "📺", creator: "Créateur", progress: "Ex. S2 E5", done: "Vu", todo: "À voir" },
   anime: { label: "Animé", plural: "Animés", emoji: "🍥", creator: "Studio", progress: "Ex. S1 E8", done: "Vu", todo: "À voir" },
+  jeu: { label: "Jeu vidéo", plural: "Jeux vidéo", emoji: "🎮", creator: "Studio", progress: "Ex. Chapitre 5, 60 %", done: "Joué", todo: "À jouer" },
 };
 
 const STATUSES = ["termine", "en_cours", "a_faire", "suite_dispo", "attente_suite", "abandonne"];
@@ -826,6 +827,17 @@ function timeAgo(ts) {
 }
 
 function activityVerb(it) {
+  if (it.type === "jeu") {
+    switch (it.status) {
+      case "termine": return "a joué à";
+      case "en_cours": return "joue à";
+      case "a_faire": return "veut jouer à";
+      case "attente_suite": return "attend la suite de";
+      case "suite_dispo": return "a une suite à jouer :";
+      case "abandonne": return "a abandonné";
+      default: return "a ajouté";
+    }
+  }
   const reads = it.type === "livre" || it.type === "manga";
   switch (it.status) {
     case "termine": return reads ? "a lu" : "a vu";
@@ -1348,6 +1360,24 @@ const LOOKUPS = {
   },
   manga: (q) => anilist(q, "MANGA"),
   anime: (q) => anilist(q, "ANIME"),
+  // Jeux vidéo : Wikipédia en anglais (pages décrites comme « video game »), avec la jaquette.
+  async jeu(q) {
+    const url = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=15" +
+      `&gsrsearch=${encodeURIComponent(q + " video game")}` +
+      "&prop=pageimages|description&piprop=thumbnail&pithumbsize=400&pilicense=any&format=json&origin=*";
+    const d = await getJSON(url);
+    return Object.values((d.query && d.query.pages) || {})
+      .sort((a, b) => a.index - b.index)
+      .filter((p) => /video game/i.test(p.description || ""))
+      .slice(0, 8)
+      .map((p) => ({
+        title: p.title.replace(/\s*\((?:\d{4} )?video game\)$/i, ""),
+        creator: "",
+        year: ((p.description || "").match(/\b(19|20)\d{2}\b/) || [""])[0],
+        cover: wikiImg(p.thumbnail && p.thumbnail.source),
+        extra: p.description || "",
+      }));
+  },
   async serie(q) {
     const d = await getJSON(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
     return (d || []).slice(0, 8).map(({ show }) => ({
@@ -1640,7 +1670,11 @@ function titreProche(a, b) {
 
 async function imageInternet(it) {
   const results = await LOOKUPS[it.type](it.title);
-  const bon = results.find((r) => r.cover && titreProche(r.title, it.title) && (!it.year || !r.year || Math.abs(Number(r.year) - Number(it.year)) <= 1))
+  const exact = (r) => itemKey({ type: it.type, title: r.title }) === itemKey(it);
+  const memeAnnee = (r) => !it.year || !r.year || Math.abs(Number(r.year) - Number(it.year)) <= 1;
+  const bon = results.find((r) => r.cover && exact(r) && memeAnnee(r))
+    || results.find((r) => r.cover && exact(r))
+    || results.find((r) => r.cover && titreProche(r.title, it.title) && (!it.year || !r.year || Math.abs(Number(r.year) - Number(it.year)) <= 1))
     || results.find((r) => r.cover && titreProche(r.title, it.title))
     // Titre écrit autrement (« 1re partie » / « partie 1 »…) : même année, parmi les résultats de la recherche.
     || (it.year ? results.find((r) => r.cover && r.year === it.year) : null);
@@ -2006,6 +2040,7 @@ const MOTS_TYPES = {
   film: "film", films: "film", movie: "film", movies: "film",
   serie: "serie", series: "serie", "serie tv": "serie", "series tv": "serie",
   anime: "anime", animes: "anime", "dessin anime": "anime", "dessins animes": "anime",
+  jeu: "jeu", jeux: "jeu", "jeu video": "jeu", "jeux video": "jeu", game: "jeu", games: "jeu", "jeux videos": "jeu",
 };
 const MOTS_STATUTS = {
   lu: "termine", lue: "termine", lus: "termine", lues: "termine", vu: "termine", vue: "termine", vus: "termine", vues: "termine",
@@ -2203,7 +2238,7 @@ function renderStats() {
     ].filter(Boolean).join(" · ");
     parType.append(el("div", { class: "stat-row" },
       el("span", { class: "e" }, t.emoji),
-      el("span", {}, { livre: "Livres lus", manga: "Mangas lus", film: "Films vus", serie: "Séries vues", anime: "Animés vus" }[k]),
+      el("span", {}, { livre: "Livres lus", manga: "Mangas lus", film: "Films vus", serie: "Séries vues", anime: "Animés vus", jeu: "Jeux joués" }[k]),
       el("span", { class: "big" }, fini),
       el("div", { class: "stat-bar" }, el("i", { style: `width:${Math.round((du.length / maxType) * 100)}%` })),
       el("div", { class: "stat-detail" }, du.length ? `${plur(du.length, "titre")} en tout${detail ? " · " + detail : ""}` : "Rien pour l'instant"),
