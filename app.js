@@ -93,6 +93,12 @@ function toast(msg) {
   const t = $("#toast");
   t.textContent = msg;
   t.hidden = false;
+  // Remis au premier plan à chaque message, sinon il est caché derrière les fenêtres ouvertes.
+  if (t.showPopover) {
+    t.setAttribute("popover", "manual");
+    if (t.matches(":popover-open")) t.hidePopover();
+    t.showPopover();
+  }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), 2800);
 }
@@ -1774,9 +1780,19 @@ $("#share-toggle").addEventListener("change", async (e) => {
 
 $("#btn-share").addEventListener("click", envoyerMonLien);
 
-async function envoyerMonLien() {
-  const url = shareLink();
-  const text = `Viens voir ce que j'ai lu et vu sur Ma Biblio 📚🎬`;
+function envoyerMonLien() {
+  return envoyerLien(shareLink(), "Viens voir ce que j'ai lu et vu sur Ma Biblio 📚🎬");
+}
+
+// Invitation : lien simple vers l'appli, pour que l'ami crée sa propre bibliothèque (ne partage pas la mienne).
+function inviterAmi() {
+  return envoyerLien(APP_URL, "Crée ta propre bibliothèque sur Ma Biblio : livres, mangas, films, séries, animés et jeux vidéo 📚🎬🎮");
+}
+$("#btn-invite").addEventListener("click", inviterAmi);
+$("#btn-feed-invite").addEventListener("click", inviterAmi);
+
+// Ouvre le partage du téléphone, ou copie le lien si ce n'est pas possible.
+async function envoyerLien(url, text) {
   if (navigator.share) {
     try {
       await navigator.share({ title: "Ma Biblio", text, url });
@@ -1789,7 +1805,7 @@ async function envoyerMonLien() {
     await navigator.clipboard.writeText(url);
     toast("Lien copié ✓");
   } catch (e) {
-    toast("Copie impossible : sélectionne le lien à la main.");
+    toast(`Copie impossible. Voici le lien : ${url}`);
   }
 }
 

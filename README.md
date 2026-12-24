@@ -30,6 +30,7 @@ Projet indépendant de Vincent. Aucun lien avec RL-Pompes / Les Trois Mousrocket
 - Connexion avec Google ou e-mail + mot de passe (Firebase Authentication, projet `ma-biblio-575fe`).
 - Chaque bibliothèque est enregistrée en ligne (Cloud Firestore, Europe) : `users/{uid}` et `users/{uid}/items/{id}`.
 - Menu ☰ → « Partager ma bibliothèque » : crée un lien `?biblio=<id>` lisible sans compte, en lecture seule.
+- « 💌 Inviter un ami » (menu ☰ et fil 👥) : envoie l'adresse de l'appli pour que l'ami crée sa propre bibliothèque (ne partage pas la tienne).
 - Sur la bibliothèque d'un ami : « Ajouter à mes amis » pour la retrouver dans le menu.
 - Règles de sécurité : `firestore.rules` (à recopier dans la console Firebase si on les modifie).
 - La liste enregistrée sur le téléphone avant les comptes est reprise automatiquement à la première connexion.

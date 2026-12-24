@@ -360,3 +360,6 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .stat-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--card-2); overflow: hidden; }
 .stat-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .stat-detail { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); margin-top: -4px; }
+
+/* Message affiché par-dessus les fenêtres : on annule le placement par défaut des « popovers » */
+.toast[popover] { top: auto; right: auto; margin: 0; border: 0; }

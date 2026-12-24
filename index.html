@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="icons/favicon-64.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 
@@ -236,6 +236,8 @@
       <section class="block">
         <h3>⭐ Mes amis</h3>
         <div id="friends-list" class="friends"></div>
+        <button type="button" class="btn" id="btn-invite">💌 Inviter un ami</button>
+        <p class="muted small">Envoie le lien de l'appli : ton ami crée son compte et a sa propre bibliothèque.</p>
       </section>
 
       <section class="block">
@@ -293,6 +295,7 @@
       <section class="block">
         <h3>📰 Quoi de neuf chez mes amis</h3>
         <div id="feed-list" class="feed"></div>
+        <button type="button" class="btn ghost" id="btn-feed-invite">💌 Inviter un ami</button>
       </section>
     </div>
   </dialog>
@@ -371,6 +374,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>
